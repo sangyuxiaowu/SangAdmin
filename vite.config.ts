@@ -13,10 +13,6 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react(), tailwindcss()],
-    build: {
-      outDir: path.resolve(__dirname, '../Gateways/MyApiGateway/wwwroot'),
-      emptyOutDir: true,
-    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
