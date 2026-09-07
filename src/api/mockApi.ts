@@ -19,6 +19,7 @@ import type {
   UserQueryParameters,
 } from './contracts';
 import { ALL_PERMISSIONS, DEFAULT_ROLES, DEFAULT_USERS } from '$mock';
+import { ulid } from 'ulid';
 
 const success = <T>(data: T): ApiResponse<T> => ({
   code: 0,
@@ -31,6 +32,22 @@ const failure = <T>(msg: string): ApiResponse<T> => ({
   msg,
   data: undefined as T,
 });
+
+const roleIds = new Map(DEFAULT_ROLES.map(role => [role.id, ulid()]));
+const normalizePhoneNumber = (phoneNumber: string | null) => phoneNumber?.trim() || null;
+const contactConflict = (email: string, phoneNumber: string | null, excludedUserId?: string) => {
+  const normalizedEmail = email.trim().toLowerCase();
+  const normalizedPhoneNumber = normalizePhoneNumber(phoneNumber);
+  const candidates = users.filter(user => user.id !== excludedUserId);
+
+  if (candidates.some(user => user.email.trim().toLowerCase() === normalizedEmail)) {
+    return '邮箱已被使用';
+  }
+  if (normalizedPhoneNumber && candidates.some(user => user.phoneNumber === normalizedPhoneNumber)) {
+    return '手机号已被使用';
+  }
+  return null;
+};
 
 const toUserDto = (user: (typeof DEFAULT_USERS)[number]): UserDto => {
   const userRoleIds = user.roleIds && user.roleIds.length > 0
@@ -48,8 +65,7 @@ const toUserDto = (user: (typeof DEFAULT_USERS)[number]): UserDto => {
   );
 
   return {
-    id: Number(user.id.replace('usr-', '')),
-    uid: user.id,
+    id: ulid(),
     userName: user.username,
     nickname: user.name,
     email: user.email,
@@ -61,7 +77,7 @@ const toUserDto = (user: (typeof DEFAULT_USERS)[number]): UserDto => {
     isEnabled: user.status === 'active',
     isAdministrator,
     roles: userRoles.map(role => ({
-      id: Number(role.id.replace(/\D/g, '')) || DEFAULT_ROLES.indexOf(role) + 1,
+      id: roleIds.get(role.id)!,
       name: role.code,
       displayName: role.name,
     })),
@@ -72,7 +88,7 @@ const toUserDto = (user: (typeof DEFAULT_USERS)[number]): UserDto => {
 const users = DEFAULT_USERS.map(toUserDto);
 let currentUser: UserDto | null = null;
 const roles: RoleDto[] = DEFAULT_ROLES.map(role => ({
-  id: Number(role.id.replace('role-', '').replace('superadmin', '1').replace('sysadmin', '2').replace('analyst', '3').replace('editor', '4').replace('guest', '5')),
+  id: roleIds.get(role.id)!,
   name: role.code,
   displayName: role.name,
   description: role.description,
@@ -126,7 +142,7 @@ export const mockApi = {
   getProfile(): ApiResponse<UserDto> {
     if (!currentUser) {
       const userId = localStorage.getItem('sang_access_token')?.replace('mock-token-', '');
-      currentUser = users.find(user => String(user.id) === userId) ?? null;
+      currentUser = users.find(user => user.id === userId) ?? null;
     }
     return currentUser ? success(currentUser) : failure('登录状态已失效');
   },
@@ -134,14 +150,18 @@ export const mockApi = {
   updateProfile(request: UpdateProfileRequest): ApiResponse<UserDto> {
     if (!currentUser) return failure('登录状态已失效');
 
+    const phoneNumber = normalizePhoneNumber(request.phoneNumber);
+    const conflict = contactConflict(request.email, phoneNumber, currentUser.id);
+    if (conflict) return failure(conflict);
+
     const emailChanged = currentUser.email.toLowerCase() !== request.email.toLowerCase();
-    const phoneChanged = currentUser.phoneNumber !== request.phoneNumber;
+    const phoneChanged = currentUser.phoneNumber !== phoneNumber;
     currentUser = {
       ...currentUser,
       nickname: request.nickname,
-      email: request.email,
+      email: request.email.trim(),
       emailConfirmed: emailChanged ? false : currentUser.emailConfirmed,
-      phoneNumber: request.phoneNumber,
+      phoneNumber,
       phoneNumberConfirmed: phoneChanged ? false : currentUser.phoneNumberConfirmed,
       bio: request.bio,
     };
@@ -166,8 +186,7 @@ export const mockApi = {
       );
     }
     if (params?.roleId !== undefined && params.roleId !== 'all') {
-      const rid = Number(params.roleId);
-      filtered = filtered.filter(u => u.roles.some(r => r.id === rid));
+      filtered = filtered.filter(u => u.roles.some(r => r.id === params.roleId));
     }
     if (params?.isEnabled !== undefined) {
       filtered = filtered.filter(u => u.isEnabled === params.isEnabled);
@@ -233,15 +252,17 @@ export const mockApi = {
   },
 
   createUser(request: CreateUserRequest): ApiResponse<UserDto> {
-    const newId = users.length > 0 ? Math.max(...users.map(u => u.id)) + 1 : 1;
+    const phoneNumber = normalizePhoneNumber(request.phoneNumber);
+    const conflict = contactConflict(request.email, phoneNumber);
+    if (conflict) return failure(conflict);
+
     const newUser: UserDto = {
-      id: newId,
-      uid: `usr-${newId}`,
+      id: ulid(),
       userName: request.userName,
       nickname: request.nickname,
-      email: request.email,
+      email: request.email.trim(),
       emailConfirmed: false,
-      phoneNumber: request.phoneNumber,
+      phoneNumber,
       phoneNumberConfirmed: false,
       bio: null,
       lastLoginAt: null,
@@ -255,23 +276,26 @@ export const mockApi = {
   },
 
   updateUser(id: string, request: UpdateUserRequest): ApiResponse<UserDto> {
-    const user = users.find(u => String(u.id) === id || u.uid === id);
+    const user = users.find(u => u.id === id);
     if (!user) return failure('用户不存在');
+    const phoneNumber = normalizePhoneNumber(request.phoneNumber);
+    const conflict = contactConflict(request.email, phoneNumber, user.id);
+    if (conflict) return failure(conflict);
     user.nickname = request.nickname;
-    user.email = request.email;
-    user.phoneNumber = request.phoneNumber;
+    user.email = request.email.trim();
+    user.phoneNumber = phoneNumber;
     return success(user);
   },
 
   updateUserStatus(id: string, request: UpdateUserStatusRequest): ApiResponse<UserDto> {
-    const user = users.find(u => String(u.id) === id || u.uid === id);
+    const user = users.find(u => u.id === id);
     if (!user) return failure('用户不存在');
     user.isEnabled = request.isEnabled;
     return success(user);
   },
 
   updateUserAuthorization(id: string, request: UpdateUserAuthorizationRequest): ApiResponse<UserDto> {
-    const user = users.find(u => String(u.id) === id || u.uid === id);
+    const user = users.find(u => u.id === id);
     if (!user) return failure('用户不存在');
     const assignedRoles = roles.filter(role => request.roles.includes(role.name));
     user.roles = assignedRoles.map(role => ({
@@ -285,21 +309,20 @@ export const mockApi = {
   },
 
   deleteUser(id: string): ApiResponse<object> {
-    const index = users.findIndex(u => String(u.id) === id || u.uid === id);
+    const index = users.findIndex(u => u.id === id);
     if (index >= 0) users.splice(index, 1);
     return success({});
   },
 
   resetPassword(id: string): ApiResponse<object> {
-    const user = users.find(u => String(u.id) === id || u.uid === id);
+    const user = users.find(u => u.id === id);
     if (!user) return failure('用户不存在');
     return success({});
   },
 
   createRole(request: CreateRoleRequest): ApiResponse<RoleDto> {
-    const newId = roles.length > 0 ? Math.max(...roles.map(r => r.id)) + 1 : 1;
     const newRole: RoleDto = {
-      id: newId,
+      id: ulid(),
       name: request.name,
       displayName: request.displayName,
       description: request.description,
@@ -314,7 +337,7 @@ export const mockApi = {
   },
 
   updateRole(id: string, request: UpdateRoleRequest): ApiResponse<RoleDto> {
-    const role = roles.find(r => String(r.id) === id || r.name === id);
+    const role = roles.find(r => r.id === id);
     if (!role) return failure('角色不存在');
     role.displayName = request.displayName;
     role.description = request.description;
@@ -324,7 +347,7 @@ export const mockApi = {
   },
 
   deleteRole(id: string): ApiResponse<object> {
-    const index = roles.findIndex(r => String(r.id) === id || r.name === id);
+    const index = roles.findIndex(r => r.id === id);
     if (index >= 0) roles.splice(index, 1);
     return success({});
   },

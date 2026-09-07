@@ -23,7 +23,7 @@ export interface LoginResponse {
 }
 
 export interface UserRoleDto {
-  id: number;
+  id: string;
   name: string;
   displayName: string;
 }
@@ -31,15 +31,14 @@ export interface UserRoleDto {
 export interface UserQueryParameters {
   userName?: string;
   keyword?: string;
-  roleId?: number | string;
+  roleId?: string;
   isEnabled?: boolean;
   pageIndex?: number;
   pageSize?: number;
 }
 
 export interface UserDto {
-  id: number;
-  uid: string;
+  id: string;
   userName: string;
   nickname: string | null;
   email: string;
@@ -55,7 +54,7 @@ export interface UserDto {
 }
 
 export interface RoleDto {
-  id: number;
+  id: string;
   name: string;
   displayName: string;
   description: string;
