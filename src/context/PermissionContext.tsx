@@ -2,13 +2,15 @@ import React, { createContext, useContext, useState } from 'react';
 import type { Role, User, PermissionCode, PermissionNode } from '../types';
 import { DEFAULT_ROLES, DEFAULT_USERS, ALL_PERMISSIONS } from '$mock';
 import { api, getAccessToken } from '../api/client';
-import type { ResourceActionDto, ResourceDto, RoleDto, UserDto } from '../api/contracts';
+import type { ResourceActionDto, ResourceDto, RoleDto, UserDto, UserQueryParameters } from '../api/contracts';
 import { DEFAULT_AVATAR } from '../utils';
 import { getFeatureConfig } from '../config/features';
 
 interface PermissionContextType {
   roles: Role[];
   users: User[];
+  totalUserCount: number;
+  isAllUsersLoaded: boolean;
   allPermissions: PermissionNode[];
   addRole: (role: Omit<Role, 'id' | 'createdAt' | 'updatedAt'>) => void;
   updateRole: (id: string, updates: Partial<Role>) => void;
@@ -31,6 +33,7 @@ interface PermissionContextType {
   resetToDefaults: () => void;
   createRole: (name: string, permissions: PermissionCode[]) => Promise<void>;
   removeRole: (id: string) => Promise<void>;
+  fetchUsers: (params: UserQueryParameters, loadedRoles?: Role[]) => Promise<{ users: User[]; total: number }>;
   reloadUsers: (loadedRoles?: Role[]) => Promise<User[]>;
   reloadRoles: () => Promise<Role[]>;
   reloadPermissions: () => Promise<PermissionNode[]>;
@@ -42,6 +45,8 @@ export const PermissionProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const isMockMode = import.meta.env.MODE === 'mock';
   const [roles, setRoles] = useState<Role[]>(isMockMode ? DEFAULT_ROLES : []);
   const [users, setUsers] = useState<User[]>(isMockMode ? DEFAULT_USERS : []);
+  const [totalUserCount, setTotalUserCount] = useState<number>(isMockMode ? DEFAULT_USERS.length : 0);
+  const [isAllUsersLoaded, setIsAllUsersLoaded] = useState<boolean>(true);
   const [allPermissions, setAllPermissions] = useState<PermissionNode[]>(isMockMode ? ALL_PERMISSIONS : []);
 
   const toRole = (role: RoleDto): Role => ({
@@ -99,12 +104,28 @@ export const PermissionProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     category: resource.resourceName as PermissionNode['category'],
   });
 
+  const fetchUsers = async (
+    params: UserQueryParameters,
+    loadedRoles = roles
+  ): Promise<{ users: User[]; total: number }> => {
+    if (!getAccessToken()) return { users: [], total: 0 };
+    const response = await api.queryUsers(params);
+    const mapped = response.data.data.map(user => toUser(user, loadedRoles));
+    return {
+      users: mapped,
+      total: response.data.count,
+    };
+  };
+
   const reloadUsers = async (loadedRoles = roles): Promise<User[]> => {
     if (!getAccessToken()) return [];
 
-    const usersResponse = await api.queryUsers();
+    const usersResponse = await api.queryUsers({ pageIndex: 1, pageSize: 100 });
+    const total = usersResponse.data.count;
     const loadedUsers = usersResponse.data.data.map(user => toUser(user, loadedRoles));
     setUsers(loadedUsers);
+    setTotalUserCount(total);
+    setIsAllUsersLoaded(loadedUsers.length >= total);
     return loadedUsers;
   };
 
@@ -377,9 +398,12 @@ export const PermissionProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         resetToDefaults,
         createRole,
         removeRole,
+        fetchUsers,
         reloadUsers,
         reloadRoles,
-        reloadPermissions
+        reloadPermissions,
+        totalUserCount,
+        isAllUsersLoaded,
       }}
     >
       {children}

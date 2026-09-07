@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Users,
@@ -21,7 +21,12 @@ import {
   Mail,
   Phone,
   Check,
-  Copy
+  Copy,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  Loader2
 } from 'lucide-react';
 import { usePermissions } from '../context/PermissionContext';
 import { useAuth } from '../context/AuthContext';
@@ -45,8 +50,37 @@ const generatePassword = () => {
   return Array.from(values, value => characters[value % characters.length]).join('');
 };
 
+const getPageNumbers = (current: number, total: number): (number | string)[] => {
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, i) => i + 1);
+  }
+  if (current <= 4) {
+    return [1, 2, 3, 4, 5, '...', total];
+  }
+  if (current >= total - 3) {
+    return [1, '...', total - 4, total - 3, total - 2, total - 1, total];
+  }
+  return [1, '...', current - 1, current, current + 1, '...', total];
+};
+
 export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNavigate }) => {
-  const { users, roles, allPermissions, createUser, saveUser, saveUserAuthorization, saveUserStatus, removeUser, resetUserPassword, reloadUsers, reloadRoles, reloadPermissions } = usePermissions();
+  const {
+    users,
+    roles,
+    allPermissions,
+    createUser,
+    saveUser,
+    saveUserAuthorization,
+    saveUserStatus,
+    removeUser,
+    resetUserPassword,
+    reloadUsers,
+    reloadRoles,
+    reloadPermissions,
+    fetchUsers,
+    isAllUsersLoaded,
+    totalUserCount
+  } = usePermissions();
   const { currentUser, hasPermission, addActivityLog } = useAuth();
   const { showAlert, showConfirm } = useModal();
 
@@ -58,6 +92,33 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
     return () => window.removeEventListener('feature-config-changed', handleConfigChange);
   }, []);
 
+  const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [roleFilter, setRoleFilter] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = useState<string>('all');
+
+  // 分页状态
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(10);
+  const [serverUsers, setServerUsers] = useState<User[]>([]);
+  const [serverTotal, setServerTotal] = useState<number>(0);
+  const [isLoadingUsers, setIsLoadingUsers] = useState<boolean>(false);
+  const [refreshTrigger, setRefreshTrigger] = useState<number>(0);
+
+  // 搜索框防抖处理
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  // 当搜索词或筛选条件改变时，重置回第一页
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [debouncedSearch, roleFilter, statusFilter, pageSize]);
+
+  // 初始化加载角色与用户
   useEffect(() => {
     if (!hasPermission('users.read')) return;
 
@@ -71,9 +132,42 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
     })().catch(() => undefined);
   }, []);
 
-  const [search, setSearch] = useState('');
-  const [roleFilter, setRoleFilter] = useState<string>('all');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
+  // 如果没有加载完全，搜索用户、筛选、分页需要采用后端API接口
+  useEffect(() => {
+    if (isAllUsersLoaded) return;
+
+    let active = true;
+    setIsLoadingUsers(true);
+
+    void (async () => {
+      try {
+        const res = await fetchUsers({
+          pageIndex: currentPage,
+          pageSize,
+          keyword: debouncedSearch.trim() || undefined,
+          roleId: roleFilter !== 'all' ? roleFilter : undefined,
+          isEnabled: statusFilter === 'all' ? undefined : statusFilter === 'active',
+        });
+        if (active) {
+          setServerUsers(res.users);
+          setServerTotal(res.total);
+        }
+      } catch {
+        if (active) {
+          setServerUsers([]);
+          setServerTotal(0);
+        }
+      } finally {
+        if (active) {
+          setIsLoadingUsers(false);
+        }
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [isAllUsersLoaded, currentPage, pageSize, debouncedSearch, roleFilter, statusFilter, refreshTrigger]);
 
   // Modal States
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -116,22 +210,52 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
     return <AccessDeniedView requiredPermission="users.read" onNavigate={onNavigate} />;
   }
 
-  // Filtering users
-  const filteredUsers = users.filter(user => {
-    const matchesSearch =
-      user.name.toLowerCase().includes(search.toLowerCase()) ||
-      user.username.toLowerCase().includes(search.toLowerCase()) ||
-      user.email.toLowerCase().includes(search.toLowerCase()) ||
-      user.department.toLowerCase().includes(search.toLowerCase());
+  // 已完全加载模式下的本地过滤与搜索
+  const localFilteredUsers = useMemo(() => {
+    if (!isAllUsersLoaded) return [];
 
-    const matchesRole =
-      roleFilter === 'all' ||
-      user.roleId === roleFilter ||
-      (user.roleIds && user.roleIds.includes(roleFilter));
-    const matchesStatus = statusFilter === 'all' || user.status === statusFilter;
+    const kw = search.trim().toLowerCase();
+    return users.filter(user => {
+      const matchesSearch =
+        !kw ||
+        user.name.toLowerCase().includes(kw) ||
+        user.username.toLowerCase().includes(kw) ||
+        user.email.toLowerCase().includes(kw) ||
+        user.department.toLowerCase().includes(kw);
 
-    return matchesSearch && matchesRole && matchesStatus;
-  });
+      const matchesRole =
+        roleFilter === 'all' ||
+        user.roleId === roleFilter ||
+        (user.roleIds && user.roleIds.includes(roleFilter));
+      const matchesStatus = statusFilter === 'all' || user.status === statusFilter;
+
+      return matchesSearch && matchesRole && matchesStatus;
+    });
+  }, [isAllUsersLoaded, users, search, roleFilter, statusFilter]);
+
+  // 计算当前数据总量与总页数
+  const totalRecords = isAllUsersLoaded ? localFilteredUsers.length : serverTotal;
+  const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize));
+
+  // 保证 currentPage 不超出有效页码范围
+  useEffect(() => {
+    if (currentPage > totalPages && totalPages > 0) {
+      setCurrentPage(totalPages);
+    }
+  }, [currentPage, totalPages]);
+
+  // 当前页要显示的用户列表
+  const displayedUsers = useMemo(() => {
+    if (!isAllUsersLoaded) {
+      return serverUsers;
+    }
+    const start = (currentPage - 1) * pageSize;
+    return localFilteredUsers.slice(start, start + pageSize);
+  }, [isAllUsersLoaded, serverUsers, localFilteredUsers, currentPage, pageSize]);
+
+  const triggerRefresh = () => {
+    setRefreshTrigger(t => t + 1);
+  };
 
   const handleSaveNewUser = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -152,6 +276,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
     }
     addActivityLog('创建用户', `成功添加后台新用户【${formData.name}】(${formData.username})`, 'success');
     setIsAddModalOpen(false);
+    triggerRefresh();
 
     showAlert({
       title: '操作成功',
@@ -194,6 +319,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
     }
     addActivityLog('更新用户', `修改了用户【${editingUser.name}】的组织架构与角色`, 'info');
     setEditingUser(null);
+    triggerRefresh();
     showAlert({
       title: '修改保存',
       message: `用户【${editingUser.name}】的信息已成功更新。`,
@@ -222,6 +348,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
     const newStatus: UserStatus = user.status === 'active' ? 'suspended' : 'active';
     try {
       await saveUserStatus({ ...user, status: newStatus });
+      triggerRefresh();
     } catch (error) {
       showAlert({ title: '状态更新失败', message: error instanceof Error ? error.message : '更新用户状态失败', type: 'danger' });
       return;
@@ -261,6 +388,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
       onConfirm: async () => {
         try {
           await removeUser(user.id);
+          triggerRefresh();
         } catch (error) {
           showAlert({ title: '删除失败', message: error instanceof Error ? error.message : '删除用户失败', type: 'danger' });
           return;
@@ -347,7 +475,15 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
       </div>
 
       {/* Users Table */}
-      <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">
+      <div className="relative rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">
+        {isLoadingUsers && displayedUsers.length > 0 && (
+          <div className="absolute inset-0 bg-white/50 dark:bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center z-10 transition-opacity">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-900/80 text-white text-xs shadow-lg">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <span>数据加载中...</span>
+            </div>
+          </div>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
@@ -362,7 +498,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-              {filteredUsers.map(user => {
+              {displayedUsers.map(user => {
                 const isActive = user.status === 'active';
                 const isCurrentUser = user.id === currentUser?.id;
                 return (
@@ -566,15 +702,128 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
                 );
               })}
 
-              {filteredUsers.length === 0 && (
+              {displayedUsers.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-400">
-                    未查找到符合过滤条件的用户账号
+                  <td colSpan={7} className="py-12 text-center text-slate-400">
+                    {isLoadingUsers ? (
+                      <div className="inline-flex items-center gap-2 text-indigo-500">
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>正在检索用户数据...</span>
+                      </div>
+                    ) : (
+                      '未查找到符合过滤条件的用户账号'
+                    )}
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
+        </div>
+
+        {/* Pagination Bar */}
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-6 py-4 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
+          {/* Left: Total records and current range */}
+          <div className="flex items-center space-x-2">
+            <span>
+              共 <strong className="font-semibold text-slate-800 dark:text-slate-200">{totalRecords}</strong> 条数据
+            </span>
+            <span>•</span>
+            <span>
+              第 <strong className="font-semibold text-slate-800 dark:text-slate-200">{currentPage}</strong> / {totalPages} 页
+            </span>
+            {!isAllUsersLoaded && (
+              <span
+                className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border border-indigo-200/50 dark:border-indigo-900/50"
+                title="后端数据未全量加载，当前搜索、筛选与分页通过后端API接口实时查询"
+              >
+                后端检索模式
+              </span>
+            )}
+          </div>
+
+          {/* Right: Page size selector and navigation buttons */}
+          <div className="flex items-center space-x-3">
+            {/* Page size selector */}
+            <div className="flex items-center space-x-1.5">
+              <span>每页</span>
+              <select
+                value={pageSize}
+                onChange={e => {
+                  setPageSize(Number(e.target.value));
+                  setCurrentPage(1);
+                }}
+                className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              >
+                <option value={10}>10 条</option>
+                <option value={20}>20 条</option>
+                <option value={50}>50 条</option>
+              </select>
+            </div>
+
+            {/* Navigation buttons */}
+            <div className="flex items-center space-x-1">
+              <button
+                type="button"
+                onClick={() => setCurrentPage(1)}
+                disabled={currentPage <= 1 || isLoadingUsers}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                title="第一页"
+              >
+                <ChevronsLeft className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                disabled={currentPage <= 1 || isLoadingUsers}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                title="上一页"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+
+              {/* Page number buttons */}
+              {getPageNumbers(currentPage, totalPages).map((page, idx) =>
+                page === '...' ? (
+                  <span key={`ellipsis-${idx}`} className="px-2 py-1 text-slate-400">
+                    ...
+                  </span>
+                ) : (
+                  <button
+                    key={page}
+                    type="button"
+                    onClick={() => setCurrentPage(Number(page))}
+                    disabled={isLoadingUsers}
+                    className={`min-w-[28px] h-7 px-2 rounded-lg font-medium transition-colors ${
+                      currentPage === page
+                        ? 'bg-indigo-600 text-white shadow-xs'
+                        : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    {page}
+                  </button>
+                )
+              )}
+
+              <button
+                type="button"
+                onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                disabled={currentPage >= totalPages || isLoadingUsers}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                title="下一页"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setCurrentPage(totalPages)}
+                disabled={currentPage >= totalPages || isLoadingUsers}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                title="最后一页"
+              >
+                <ChevronsRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -1047,6 +1296,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
               directPermissions: updatedPermissions
             };
             await saveUserAuthorization(updatedUser);
+            triggerRefresh();
             addActivityLog(
               '直接权限变更',
               `已配置用户【${directPermUser.name}】的直接权限（现赋予 ${updatedPermissions.length} 项）`,

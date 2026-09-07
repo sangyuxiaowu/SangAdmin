@@ -16,6 +16,7 @@ import type {
   UpdateUserRequest,
   UpdateUserStatusRequest,
   UserDto,
+  UserQueryParameters,
 } from './contracts';
 import { ALL_PERMISSIONS, DEFAULT_ROLES, DEFAULT_USERS } from '$mock';
 
@@ -147,10 +148,35 @@ export const mockApi = {
     return success(currentUser);
   },
 
-  queryUsers(pageIndex = 1, pageSize = 10): ApiResponse<PagedResponse<UserDto>> {
+  queryUsers(params?: UserQueryParameters): ApiResponse<PagedResponse<UserDto>> {
+    const pageIndex = params?.pageIndex ?? 1;
+    const pageSize = params?.pageSize ?? 10;
+    let filtered = [...users];
+
+    if (params?.userName) {
+      filtered = filtered.filter(u => u.userName === params.userName);
+    }
+    if (params?.keyword) {
+      const kw = params.keyword.toLowerCase();
+      filtered = filtered.filter(u =>
+        u.userName.toLowerCase().includes(kw) ||
+        (u.nickname && u.nickname.toLowerCase().includes(kw)) ||
+        u.email.toLowerCase().includes(kw) ||
+        (u.phoneNumber && u.phoneNumber.includes(kw))
+      );
+    }
+    if (params?.roleId !== undefined && params.roleId !== 'all') {
+      const rid = Number(params.roleId);
+      filtered = filtered.filter(u => u.roles.some(r => r.id === rid));
+    }
+    if (params?.isEnabled !== undefined) {
+      filtered = filtered.filter(u => u.isEnabled === params.isEnabled);
+    }
+
+    const start = (pageIndex - 1) * pageSize;
     return success({
-      data: users.slice((pageIndex - 1) * pageSize, pageIndex * pageSize),
-      count: users.length,
+      data: filtered.slice(start, start + pageSize),
+      count: filtered.length,
       page: pageIndex,
       size: pageSize,
     });

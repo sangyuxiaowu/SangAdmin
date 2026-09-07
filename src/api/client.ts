@@ -1,4 +1,4 @@
-import type { ApiResponse, AuthIpBanInfo, AuthSecuritySettings, BanIpRequest, CreateRoleRequest, CreateUserRequest, LoginRequest, LoginResponse, PagedResponse, ResourceDto, RoleDto, UpdateProfileRequest, UpdateRoleRequest, UpdateUserAuthorizationRequest, UpdateUserRequest, UpdateUserStatusRequest, UserDto } from './contracts';
+import type { ApiResponse, AuthIpBanInfo, AuthSecuritySettings, BanIpRequest, CreateRoleRequest, CreateUserRequest, LoginRequest, LoginResponse, PagedResponse, ResourceDto, RoleDto, UpdateProfileRequest, UpdateRoleRequest, UpdateUserAuthorizationRequest, UpdateUserRequest, UpdateUserStatusRequest, UserDto, UserQueryParameters } from './contracts';
 
 const accessTokenKey = 'sang_access_token';
 const isMockMode = import.meta.env.MODE === 'mock';
@@ -72,10 +72,20 @@ export const api = {
     return result;
   },
 
-  async queryUsers(): Promise<ApiResponse<PagedResponse<UserDto>>> {
-    return isMockMode
-      ? (await import('./mockApi')).mockApi.queryUsers()
-      : request<PagedResponse<UserDto>>('/api/users?pageIndex=1&pageSize=100');
+  async queryUsers(params?: UserQueryParameters): Promise<ApiResponse<PagedResponse<UserDto>>> {
+    if (isMockMode) {
+      return (await import('./mockApi')).mockApi.queryUsers(params);
+    }
+    const pageIndex = params?.pageIndex ?? 1;
+    const pageSize = params?.pageSize ?? 100;
+    const query = new URLSearchParams();
+    query.set('pageIndex', String(pageIndex));
+    query.set('pageSize', String(pageSize));
+    if (params?.userName) query.set('userName', params.userName);
+    if (params?.keyword) query.set('keyword', params.keyword);
+    if (params?.roleId !== undefined && params.roleId !== 'all') query.set('roleId', String(params.roleId));
+    if (params?.isEnabled !== undefined) query.set('isEnabled', String(params.isEnabled));
+    return request<PagedResponse<UserDto>>(`/api/users?${query.toString()}`);
   },
 
   async getProfile(): Promise<ApiResponse<UserDto>> {

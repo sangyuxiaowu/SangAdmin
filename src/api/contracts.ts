@@ -28,6 +28,15 @@ export interface UserRoleDto {
   displayName: string;
 }
 
+export interface UserQueryParameters {
+  userName?: string;
+  keyword?: string;
+  roleId?: number | string;
+  isEnabled?: boolean;
+  pageIndex?: number;
+  pageSize?: number;
+}
+
 export interface UserDto {
   id: number;
   uid: string;

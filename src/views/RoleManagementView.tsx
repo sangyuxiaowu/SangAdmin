@@ -288,7 +288,7 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({ onNaviga
                 <div className="text-[11px] text-slate-400 mb-2 font-medium">
                   包含节点 ({role.permissions.length} 个):
                 </div>
-                <div className="flex flex-wrap gap-1 max-h-20 overflow-y-auto">
+                <div className="flex flex-wrap gap-1 max-h-20 overflow-y-auto pr-1 custom-scrollbar">
                   {role.permissions.map(pCode => {
                     const node = allPermissions.find(ap => ap.code === pCode);
                     return (
