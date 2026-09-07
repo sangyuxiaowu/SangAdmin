@@ -1,6 +1,6 @@
-# SangAdmin - 现代化企业级智能中后台管理系统
+# SangAdmin - 现代化企业级中后台 UI 模板
 
-> 基于 **React 19 + TypeScript + Vite 6 + Tailwind CSS v4** 打造的高性能、企业级 RBAC 权限控制、2FA 双因子安全凭据与商业智能中后台前端系统。
+基于 **React 19 + TypeScript + Vite 6 + Tailwind CSS v4** 的独立管理后台 UI 模板。项目提供完整的页面布局、组件和 Mock 交互，用于快速搭建或演示中后台界面。业务数据、安全能力和接口契约均为模板内容，使用者应按实际产品进行调整和后端集成。
 
 ---
 
@@ -15,7 +15,7 @@
 - **🚫 认证安全策略与 IP 封禁防护 (`/auth-security`)**：
   - 防暴力破解自动化拦截（支持失败尝试次数阈值、时间窗口与封禁时长自定义）。
   - 实时被禁 IP 黑名单管理（支持手动添加封禁、一键解除封禁与批量清空）。
-- **🏢 组织机构树多层级架构 (`/org`)**：
+- **🏢 组织机构树演示 (`/org`)**：
   - 支持集团总部、区域中心、事业部及研发小组多层级树状建模。
   - 支持部门负责人变更、状态启停、下属成员跨部门划拨与检索。
 - **📊 商业智能 BI 与大屏看板 (`/analytics`)**：
@@ -32,9 +32,9 @@
 
 ---
 
-## 👤 演示账号说明
+## 👤 Mock 演示账号
 
-系统内置了各部门角色的演示账户（演示邮箱均归属于 `@sang.cool`），登录时**仅需输入纯用户名**即可快速登录，或在登录页面点击快捷按钮一秒填入：
+以下账号只存在于 `npm run dev` 启动的 Mock 模式。Mock 登录需要用户名和任意非空密码，登录页快捷按钮会自动填入演示凭据。
 
 | 角色身份 | 用户名 | 演示邮箱 | 默认权限说明 |
 | :--- | :--- | :--- | :--- |
@@ -57,7 +57,7 @@ sang-admin/
 │   │   │   ├── notifications/ # 消息通知中心组件
 │   │   │   ├── resource-list/ # 资源列表组件
 │   │   │   ├── result-status/ # 结果状态页组件
-│   │   │   ├── security/      # 2FA 与 Passkey/TOTP 凭据管理组件
+│   │   │   ├── security/      # 认证安全页面与 2FA 交互原型
 │   │   │   └── step-form/     # 分步表单业务组件
 │   │   ├── common/         # 通用基础组件 (CommandPalette, CustomSelect 等)
 │   │   ├── layout/         # 页面框架组件 (Header, Sidebar, MainLayout 等)
@@ -104,8 +104,6 @@ sang-admin/
 │   ├── main.tsx            # Vite 挂载入口
 │   └── index.css           # Tailwind CSS 与全局样式
 │
-├── .env.example            # 环境变量示例
-├── metadata.json           # 应用元数据及权限声明
 ├── package.json            # 依赖包管理与构建脚本
 ├── tsconfig.json           # TypeScript 配置文件
 └── vite.config.ts          # Vite 构建与服务配置
@@ -129,9 +127,9 @@ pnpm install
 npm run dev
 ```
 
-服务将启动并运行于 `http://localhost:3000`。
+两种模式均使用 `http://localhost:5173`，端口被占用时启动失败。`start` 模式不会提供 Mock 回退，接口行为由接入的后端负责。
 
-### 3. 构建生产包与类型检查
+### 4. 构建生产包与类型检查
 
 ```bash
 # 类型检查
@@ -159,7 +157,7 @@ npm run build
   title: '供应商管理',
   icon: 'Truck', // 对应 Lucide 图标名称
   path: '/supplier',
-  permission: 'supplier:view' // 绑定的 RBAC 权限标识
+  permission: 'supplier.view' // 必须与后端 Resource 声明一致
 }
 ```
 
@@ -182,7 +180,7 @@ export const MyComponent = () => {
 
   return (
     <div>
-      {hasPermission('user:create') && (
+      {hasPermission('users.create') && (
         <button className="px-4 py-2 bg-indigo-600 text-white rounded-xl">
           新增用户
         </button>
