@@ -3,12 +3,18 @@ import type {
   AuthIpBanInfo,
   AuthSecuritySettings,
   BanIpRequest,
+  CreateRoleRequest,
+  CreateUserRequest,
   LoginRequest,
   LoginResponse,
   PagedResponse,
   ResourceDto,
   RoleDto,
   UpdateProfileRequest,
+  UpdateRoleRequest,
+  UpdateUserAuthorizationRequest,
+  UpdateUserRequest,
+  UpdateUserStatusRequest,
   UserDto,
 } from './contracts';
 import { ALL_PERMISSIONS, DEFAULT_ROLES, DEFAULT_USERS } from '$mock';
@@ -25,33 +31,55 @@ const failure = <T>(msg: string): ApiResponse<T> => ({
   data: undefined as T,
 });
 
-const toUserDto = (user: (typeof DEFAULT_USERS)[number]): UserDto => ({
-  id: Number(user.id.replace('usr-', '')),
-  uid: user.id,
-  userName: user.username,
-  nickname: user.name,
-  email: user.email,
-  emailConfirmed: true,
-  phoneNumber: user.phone,
-  phoneNumberConfirmed: true,
-  bio: user.bio ?? null,
-  lastLoginAt: user.lastLogin,
-  isEnabled: user.status === 'active',
-  isAdministrator: Boolean(DEFAULT_ROLES.find(role => role.id === user.roleId)?.isAdministrator),
-  roles: user.roleName ? [user.roleName] : [],
-  permissions: DEFAULT_ROLES.find(role => role.id === user.roleId)?.permissions ?? [],
-});
+const toUserDto = (user: (typeof DEFAULT_USERS)[number]): UserDto => {
+  const userRoleIds = user.roleIds && user.roleIds.length > 0
+    ? user.roleIds
+    : (user.roleId ? [user.roleId] : []);
+  const userRoles = userRoleIds
+    .map(id => DEFAULT_ROLES.find(role => role.id === id))
+    .filter(role => role !== undefined);
+
+  const isAdministrator = Boolean(
+    user.isAdministrator ||
+    DEFAULT_ROLES.some(role =>
+      (user.roleIds?.includes(role.id) || role.id === user.roleId) && role.isAdministrator
+    )
+  );
+
+  return {
+    id: Number(user.id.replace('usr-', '')),
+    uid: user.id,
+    userName: user.username,
+    nickname: user.name,
+    email: user.email,
+    emailConfirmed: true,
+    phoneNumber: user.phone,
+    phoneNumberConfirmed: true,
+    bio: user.bio ?? null,
+    lastLoginAt: user.lastLogin,
+    isEnabled: user.status === 'active',
+    isAdministrator,
+    roles: userRoles.map(role => ({
+      id: Number(role.id.replace(/\D/g, '')) || DEFAULT_ROLES.indexOf(role) + 1,
+      name: role.code,
+      displayName: role.name,
+    })),
+    permissions: (user.directPermissions as string[]) || [],
+  };
+};
 
 const users = DEFAULT_USERS.map(toUserDto);
 let currentUser: UserDto | null = null;
 const roles: RoleDto[] = DEFAULT_ROLES.map(role => ({
   id: Number(role.id.replace('role-', '').replace('superadmin', '1').replace('sysadmin', '2').replace('analyst', '3').replace('editor', '4').replace('guest', '5')),
-  name: role.name,
+  name: role.code,
   displayName: role.name,
   description: role.description,
   createdAt: role.createdAt,
   updatedAt: role.updatedAt,
-  userCount: DEFAULT_USERS.filter(user => user.roleId === role.id).length,
+  userCount: DEFAULT_USERS.filter(user =>
+    user.roleId === role.id || user.roleIds?.includes(role.id)
+  ).length,
   isAdministrator: Boolean(role.isAdministrator),
   permissions: role.permissions,
 }));
@@ -176,5 +204,102 @@ export const mockApi = {
     const count = authIpBans.length;
     authIpBans = [];
     return success(count);
+  },
+
+  createUser(request: CreateUserRequest): ApiResponse<UserDto> {
+    const newId = users.length > 0 ? Math.max(...users.map(u => u.id)) + 1 : 1;
+    const newUser: UserDto = {
+      id: newId,
+      uid: `usr-${newId}`,
+      userName: request.userName,
+      nickname: request.nickname,
+      email: request.email,
+      emailConfirmed: false,
+      phoneNumber: request.phoneNumber,
+      phoneNumberConfirmed: false,
+      bio: null,
+      lastLoginAt: null,
+      isEnabled: request.isEnabled,
+      isAdministrator: false,
+      roles: [],
+      permissions: [],
+    };
+    users.unshift(newUser);
+    return success(newUser);
+  },
+
+  updateUser(id: string, request: UpdateUserRequest): ApiResponse<UserDto> {
+    const user = users.find(u => String(u.id) === id || u.uid === id);
+    if (!user) return failure('用户不存在');
+    user.nickname = request.nickname;
+    user.email = request.email;
+    user.phoneNumber = request.phoneNumber;
+    return success(user);
+  },
+
+  updateUserStatus(id: string, request: UpdateUserStatusRequest): ApiResponse<UserDto> {
+    const user = users.find(u => String(u.id) === id || u.uid === id);
+    if (!user) return failure('用户不存在');
+    user.isEnabled = request.isEnabled;
+    return success(user);
+  },
+
+  updateUserAuthorization(id: string, request: UpdateUserAuthorizationRequest): ApiResponse<UserDto> {
+    const user = users.find(u => String(u.id) === id || u.uid === id);
+    if (!user) return failure('用户不存在');
+    const assignedRoles = roles.filter(role => request.roles.includes(role.name));
+    user.roles = assignedRoles.map(role => ({
+      id: role.id,
+      name: role.name,
+      displayName: role.displayName,
+    }));
+    user.permissions = request.permissions;
+    user.isAdministrator = roles.some(r => request.roles.includes(r.name) && r.isAdministrator);
+    return success(user);
+  },
+
+  deleteUser(id: string): ApiResponse<object> {
+    const index = users.findIndex(u => String(u.id) === id || u.uid === id);
+    if (index >= 0) users.splice(index, 1);
+    return success({});
+  },
+
+  resetPassword(id: string): ApiResponse<object> {
+    const user = users.find(u => String(u.id) === id || u.uid === id);
+    if (!user) return failure('用户不存在');
+    return success({});
+  },
+
+  createRole(request: CreateRoleRequest): ApiResponse<RoleDto> {
+    const newId = roles.length > 0 ? Math.max(...roles.map(r => r.id)) + 1 : 1;
+    const newRole: RoleDto = {
+      id: newId,
+      name: request.name,
+      displayName: request.displayName,
+      description: request.description,
+      createdAt: new Date().toISOString().split('T')[0],
+      updatedAt: new Date().toISOString().split('T')[0],
+      userCount: 0,
+      isAdministrator: false,
+      permissions: request.permissions,
+    };
+    roles.push(newRole);
+    return success(newRole);
+  },
+
+  updateRole(id: string, request: UpdateRoleRequest): ApiResponse<RoleDto> {
+    const role = roles.find(r => String(r.id) === id || r.name === id);
+    if (!role) return failure('角色不存在');
+    role.displayName = request.displayName;
+    role.description = request.description;
+    role.permissions = request.permissions;
+    role.updatedAt = new Date().toISOString().split('T')[0];
+    return success(role);
+  },
+
+  deleteRole(id: string): ApiResponse<object> {
+    const index = roles.findIndex(r => String(r.id) === id || r.name === id);
+    if (index >= 0) roles.splice(index, 1);
+    return success({});
   },
 };

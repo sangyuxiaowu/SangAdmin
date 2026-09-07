@@ -23,7 +23,7 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { users, getRolePermissions, updateUser, reload } = usePermissions();
+  const { users, roles, getUserEffectivePermissions, updateUser } = usePermissions();
   const { showAlert } = useModal();
 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -58,30 +58,44 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [showAlert]);
 
   const applyCurrentUser = (user: UserDto) => {
+    const userRoles = Array.isArray(user.roles) ? user.roles : [];
+    const matchingRoles = roles.filter(r =>
+      userRoles.some(role => String(role.id) === r.id || role.name === r.code)
+    );
+    const roleIds = userRoles.map(role => String(role.id));
+    const roleNames = userRoles.map(role => role.displayName);
+    const primaryRole = matchingRoles[0];
+    const effectivePermissions = (Array.isArray(user.permissions) ? user.permissions : []) as PermissionCode[];
+
     let mappedUser: User;
     setCurrentUser(previousUser => {
       mappedUser = {
-      id: String(user.id),
-      username: user.userName,
-      name: user.nickname || user.userName,
-      email: user.email,
-      emailConfirmed: user.emailConfirmed,
-      avatar: previousUser?.avatar || DEFAULT_AVATAR,
-      phone: user.phoneNumber ?? '',
-      phoneNumberConfirmed: user.phoneNumberConfirmed,
-      department: previousUser?.department || '',
-      position: previousUser?.position || '',
-      roleId: user.roles[0] ?? '',
-      roleName: user.roles[0] ?? '',
-      isAdministrator: user.isAdministrator,
-      status: user.isEnabled ? 'active' : 'suspended',
-      lastLogin: user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString() : '-',
-      createdAt: '',
-      bio: user.bio ?? '',
+        id: String(user.id),
+        username: user.userName,
+        name: user.nickname || user.userName,
+        email: user.email,
+        emailConfirmed: user.emailConfirmed,
+        avatar: previousUser?.avatar || DEFAULT_AVATAR,
+        phone: user.phoneNumber ?? '',
+        phoneNumberConfirmed: user.phoneNumberConfirmed,
+        department: previousUser?.department || '总经办',
+        position: previousUser?.position || '首席架构师',
+        roleId: roleIds[0] || primaryRole?.id || '',
+        roleName: roleNames.join('、'),
+        roleIds,
+        roleNames,
+        directPermissions: previousUser?.directPermissions ?? [],
+        isAdministrator: Boolean(user.isAdministrator || matchingRoles.some(r => r.isAdministrator)),
+        status: user.isEnabled ? 'active' : 'suspended',
+        lastLogin: user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString() : '-',
+        createdAt: previousUser?.createdAt || '',
+        bio: user.bio ?? '',
       };
       return mappedUser;
     });
-    setCurrentPermissions(user.permissions);
+
+    setCurrentPermissions(effectivePermissions);
+
     updateUser(String(user.id), {
       name: user.nickname || user.userName,
       email: user.email,
@@ -89,6 +103,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       phone: user.phoneNumber ?? '',
       phoneNumberConfirmed: user.phoneNumberConfirmed,
       bio: user.bio ?? '',
+      roleIds: roleIds.length > 0 ? roleIds : undefined,
+      roleNames: roleNames.length > 0 ? roleNames : undefined,
     });
   };
 
@@ -108,7 +124,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const login = async (accountInput: string, password: string): Promise<boolean> => {
     try {
       const result = await api.login({ userName: accountInput.trim(), password });
-      await reload();
       applyCurrentUser(result.data.user);
       return true;
     } catch {
@@ -144,8 +159,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const user = users.find(u => u.id === userId);
     if (user) {
       setCurrentUser(user);
-      setCurrentPermissions(getRolePermissions(user.roleId));
-      addActivityLog('切换视角', `已快速切换身份至【${user.name}】(${user.roleName})`, 'info');
+      const effectivePerms = getUserEffectivePermissions(user);
+      setCurrentPermissions(effectivePerms);
+      const roleDisplay = user.roleNames && user.roleNames.length > 0 ? user.roleNames.join('、') : (user.roleName || '');
+      addActivityLog('切换视角', `已快速切换身份至【${user.name}】(${roleDisplay})`, 'info');
     }
   };
 

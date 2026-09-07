@@ -144,24 +144,34 @@ export const api = {
       : request<number>('/api/auth-security/ip-bans', { method: 'DELETE' });
   },
 
-  createUser(requestBody: CreateUserRequest): Promise<ApiResponse<UserDto>> {
-    return request<UserDto>('/api/users', { method: 'POST', body: JSON.stringify(requestBody) });
+  async createUser(requestBody: CreateUserRequest): Promise<ApiResponse<UserDto>> {
+    return isMockMode
+      ? (await import('./mockApi')).mockApi.createUser(requestBody)
+      : request<UserDto>('/api/users', { method: 'POST', body: JSON.stringify(requestBody) });
   },
 
-  updateUser(id: string, requestBody: UpdateUserRequest): Promise<ApiResponse<UserDto>> {
-    return request<UserDto>(`/api/users/${id}`, { method: 'PUT', body: JSON.stringify(requestBody) });
+  async updateUser(id: string, requestBody: UpdateUserRequest): Promise<ApiResponse<UserDto>> {
+    return isMockMode
+      ? (await import('./mockApi')).mockApi.updateUser(id, requestBody)
+      : request<UserDto>(`/api/users/${id}`, { method: 'PUT', body: JSON.stringify(requestBody) });
   },
 
-  updateUserStatus(id: string, requestBody: UpdateUserStatusRequest): Promise<ApiResponse<UserDto>> {
-    return request<UserDto>(`/api/users/${id}/status`, { method: 'PUT', body: JSON.stringify(requestBody) });
+  async updateUserStatus(id: string, requestBody: UpdateUserStatusRequest): Promise<ApiResponse<UserDto>> {
+    return isMockMode
+      ? (await import('./mockApi')).mockApi.updateUserStatus(id, requestBody)
+      : request<UserDto>(`/api/users/${id}/status`, { method: 'PUT', body: JSON.stringify(requestBody) });
   },
 
-  updateUserAuthorization(id: string, requestBody: UpdateUserAuthorizationRequest): Promise<ApiResponse<UserDto>> {
-    return request<UserDto>(`/api/users/${id}/authorization`, { method: 'PUT', body: JSON.stringify(requestBody) });
+  async updateUserAuthorization(id: string, requestBody: UpdateUserAuthorizationRequest): Promise<ApiResponse<UserDto>> {
+    return isMockMode
+      ? (await import('./mockApi')).mockApi.updateUserAuthorization(id, requestBody)
+      : request<UserDto>(`/api/users/${id}/authorization`, { method: 'PUT', body: JSON.stringify(requestBody) });
   },
 
-  deleteUser(id: string): Promise<ApiResponse<object>> {
-    return request<object>(`/api/users/${id}`, { method: 'DELETE' });
+  async deleteUser(id: string): Promise<ApiResponse<object>> {
+    return isMockMode
+      ? (await import('./mockApi')).mockApi.deleteUser(id)
+      : request<object>(`/api/users/${id}`, { method: 'DELETE' });
   },
 
   changeOwnPassword(newPassword: string, currentPassword: string): Promise<ApiResponse<object>> {
@@ -171,22 +181,30 @@ export const api = {
     });
   },
 
-  resetPassword(id: string, newPassword: string, currentPassword: string): Promise<ApiResponse<object>> {
-    return request<object>(`/api/users/${id}/password`, {
-      method: 'PUT',
-      body: JSON.stringify({ newPassword, currentPassword }),
-    });
+  async resetPassword(id: string, newPassword: string, currentPassword: string): Promise<ApiResponse<object>> {
+    return isMockMode
+      ? (await import('./mockApi')).mockApi.resetPassword(id)
+      : request<object>(`/api/users/${id}/password`, {
+          method: 'PUT',
+          body: JSON.stringify({ newPassword, currentPassword }),
+        });
   },
 
-  createRole(requestBody: CreateRoleRequest): Promise<ApiResponse<RoleDto>> {
-    return request<RoleDto>('/api/roles', { method: 'POST', body: JSON.stringify(requestBody) });
+  async createRole(requestBody: CreateRoleRequest): Promise<ApiResponse<RoleDto>> {
+    return isMockMode
+      ? (await import('./mockApi')).mockApi.createRole(requestBody)
+      : request<RoleDto>('/api/roles', { method: 'POST', body: JSON.stringify(requestBody) });
   },
 
-  updateRole(id: string, requestBody: UpdateRoleRequest): Promise<ApiResponse<RoleDto>> {
-    return request<RoleDto>(`/api/roles/${id}`, { method: 'PUT', body: JSON.stringify(requestBody) });
+  async updateRole(id: string, requestBody: UpdateRoleRequest): Promise<ApiResponse<RoleDto>> {
+    return isMockMode
+      ? (await import('./mockApi')).mockApi.updateRole(id, requestBody)
+      : request<RoleDto>(`/api/roles/${id}`, { method: 'PUT', body: JSON.stringify(requestBody) });
   },
 
-  deleteRole(id: string): Promise<ApiResponse<object>> {
-    return request<object>(`/api/roles/${id}`, { method: 'DELETE' });
+  async deleteRole(id: string): Promise<ApiResponse<object>> {
+    return isMockMode
+      ? (await import('./mockApi')).mockApi.deleteRole(id)
+      : request<object>(`/api/roles/${id}`, { method: 'DELETE' });
   },
 };

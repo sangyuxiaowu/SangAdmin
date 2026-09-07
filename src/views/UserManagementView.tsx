@@ -27,7 +27,10 @@ import { usePermissions } from '../context/PermissionContext';
 import { useAuth } from '../context/AuthContext';
 import { useModal } from '../context/ModalContext';
 import { CustomSelect } from '../components/common/CustomSelect';
-import type { User, UserStatus } from '../types';
+import { MultiRoleSelector } from '../components/business/users/MultiRoleSelector';
+import { UserDirectPermissionsModal } from '../components/business/users/UserDirectPermissionsModal';
+import { getFeatureConfig } from '../config/features';
+import type { User, UserStatus, PermissionCode } from '../types';
 import { AccessDeniedView } from './AccessDeniedView';
 import { DEFAULT_AVATAR } from '../utils';
 
@@ -43,9 +46,30 @@ const generatePassword = () => {
 };
 
 export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNavigate }) => {
-  const { users, roles, createUser, saveUser, saveUserAuthorization, saveUserStatus, removeUser, resetUserPassword } = usePermissions();
+  const { users, roles, allPermissions, createUser, saveUser, saveUserAuthorization, saveUserStatus, removeUser, resetUserPassword, reloadUsers, reloadRoles, reloadPermissions } = usePermissions();
   const { currentUser, hasPermission, addActivityLog } = useAuth();
   const { showAlert, showConfirm } = useModal();
+
+  const [featureConfig, setFeatureConfig] = useState(getFeatureConfig());
+
+  useEffect(() => {
+    const handleConfigChange = () => setFeatureConfig(getFeatureConfig());
+    window.addEventListener('feature-config-changed', handleConfigChange);
+    return () => window.removeEventListener('feature-config-changed', handleConfigChange);
+  }, []);
+
+  useEffect(() => {
+    if (!hasPermission('users.read')) return;
+
+    void (async () => {
+      const loadedRoles = hasPermission('roles.read') ? await reloadRoles() : undefined;
+      const requests: Promise<unknown>[] = [reloadUsers(loadedRoles)];
+      if (featureConfig.enableUserDirectPermissions && hasPermission('users.authorization')) {
+        requests.push(reloadPermissions());
+      }
+      await Promise.all(requests);
+    })().catch(() => undefined);
+  }, []);
 
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('all');
@@ -55,6 +79,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [resetPassUser, setResetPassUser] = useState<User | null>(null);
+  const [directPermUser, setDirectPermUser] = useState<User | null>(null);
   const [currentPassword, setCurrentPassword] = useState('');
   const [generatedPassword, setGeneratedPassword] = useState('');
   const [resetPasswordError, setResetPasswordError] = useState('');
@@ -62,13 +87,13 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
 
   // Scroll lock when any modal is open
   useEffect(() => {
-    if (isAddModalOpen || editingUser || resetPassUser) {
+    if (isAddModalOpen || editingUser || resetPassUser || directPermUser) {
       document.body.style.overflow = 'hidden';
       return () => {
         document.body.style.overflow = '';
       };
     }
-  }, [isAddModalOpen, editingUser, resetPassUser]);
+  }, [isAddModalOpen, editingUser, resetPassUser, directPermUser]);
 
   // New user form state
   const [formData, setFormData] = useState({
@@ -79,6 +104,8 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
     department: '研发中心',
     position: '高级工程师',
     roleId: roles[0]?.id || '',
+    roleIds: roles[0]?.id ? [roles[0].id] : [],
+    directPermissions: [] as PermissionCode[],
     status: 'active' as UserStatus,
     avatar: DEFAULT_AVATAR,
     bio: '',
@@ -97,7 +124,10 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
       user.email.toLowerCase().includes(search.toLowerCase()) ||
       user.department.toLowerCase().includes(search.toLowerCase());
 
-    const matchesRole = roleFilter === 'all' || user.roleId === roleFilter;
+    const matchesRole =
+      roleFilter === 'all' ||
+      user.roleId === roleFilter ||
+      (user.roleIds && user.roleIds.includes(roleFilter));
     const matchesStatus = statusFilter === 'all' || user.status === statusFilter;
 
     return matchesSearch && matchesRole && matchesStatus;
@@ -138,6 +168,8 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
       department: '研发中心',
       position: '高级工程师',
       roleId: roles[0]?.id || '',
+      roleIds: roles[0]?.id ? [roles[0].id] : [],
+      directPermissions: [],
       status: 'active',
       avatar: DEFAULT_AVATAR,
       bio: '',
@@ -255,7 +287,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
             </h1>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            支持检索账号列表、分配角色模型、重置安全密钥与冻结异常账号
+            支持检索账号列表、分配角色模型、配置直接权限、重置安全密钥与冻结异常账号
           </p>
         </div>
 
@@ -323,7 +355,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
                 <th className="py-3.5 px-4">用户信息</th>
                 <th className="py-3.5 px-4">联系方式</th>
                 <th className="py-3.5 px-4">部门 / 职位</th>
-                <th className="py-3.5 px-4">绑定权限角色</th>
+                <th className="py-3.5 px-4">角色与权限</th>
                 <th className="py-3.5 px-4">状态</th>
                 <th className="py-3.5 px-4">最近登录时间</th>
                 <th className="py-3.5 px-4 text-right">操作行为</th>
@@ -392,10 +424,61 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
                     </td>
 
                     <td className="py-3.5 px-4">
-                      <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-indigo-50 dark:bg-indigo-950/80 text-indigo-600 dark:text-indigo-400 border border-indigo-100 dark:border-indigo-900/40">
-                        <ShieldCheck className="w-3 h-3 mr-1" />
-                        {user.roleName}
-                      </span>
+                      {(() => {
+                        const userRoleIds = user.roleIds && user.roleIds.length > 0 ? user.roleIds : (user.roleId ? [user.roleId] : []);
+                        const matchedRoles = roles.filter(r => userRoleIds.includes(r.id));
+                        const firstRole = matchedRoles[0];
+                        const firstRoleName = firstRole?.name || user.roleName || '未分配角色';
+                        const directCount = user.directPermissions?.length || 0;
+                        const canAuth = hasPermission('users.authorization');
+
+                        return (
+                          <div className="flex flex-col items-start leading-tight space-y-1">
+                            {/* Row 1: Role badge + separate '等n个' text */}
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span
+                                className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 dark:bg-indigo-950/80 text-indigo-600 dark:text-indigo-400 border border-indigo-100 dark:border-indigo-900/40"
+                                title={firstRoleName}
+                              >
+                                <ShieldCheck className="w-3 h-3 mr-1 shrink-0" />
+                                <span className="truncate max-w-[140px]">{firstRoleName}</span>
+                                {firstRole?.isAdministrator && <span className="text-amber-500 ml-0.5">★</span>}
+                              </span>
+                              {featureConfig.enableMultiRole && matchedRoles.length > 1 && (
+                                <span
+                                  className="text-[11px] text-slate-500 dark:text-slate-400 font-medium whitespace-nowrap cursor-help"
+                                  title={matchedRoles.map(r => r.name).join('、')}
+                                >
+                                  等{matchedRoles.length}个
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Row 2: N项独立权限 or +直接权限 */}
+                            {featureConfig.enableMultiRole && !isCurrentUser && !user.isAdministrator && (
+                              directCount > 0 ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setDirectPermUser(user)}
+                                  className="text-[11px] text-amber-600 dark:text-amber-400 hover:text-amber-700 dark:hover:text-amber-300 hover:underline transition-colors text-left"
+                                  title={canAuth ? '点击管理独立权限' : '点击查看独立权限'}
+                                >
+                                  {directCount}项独立权限
+                                </button>
+                              ) : canAuth ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setDirectPermUser(user)}
+                                  className="text-[11px] text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 hover:underline transition-colors text-left"
+                                  title="点击分配直接权限"
+                                >
+                                  +直接权限
+                                </button>
+                              ) : null
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
 
                     <td className="py-3.5 px-4">
@@ -615,16 +698,24 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
                   <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     分配角色模型 *
                   </label>
-                  <CustomSelect
-                    value={formData.roleId}
-                    onChange={val => setFormData({ ...formData, roleId: val })}
-                    modalTitle="选择角色模型"
-                    options={roles.map(r => ({
-                      value: r.id,
-                      label: r.name,
-                      description: r.description
-                    }))}
-                  />
+                  {featureConfig.enableMultiRole ? (
+                    <MultiRoleSelector
+                      roles={roles}
+                      selectedRoleIds={formData.roleIds}
+                      onChange={ids => setFormData({ ...formData, roleIds: ids, roleId: ids[0] || '' })}
+                    />
+                  ) : (
+                    <CustomSelect
+                      value={formData.roleId}
+                      onChange={val => setFormData({ ...formData, roleId: val, roleIds: [val] })}
+                      modalTitle="选择角色模型"
+                      options={roles.map(r => ({
+                        value: r.id,
+                        label: r.name,
+                        description: r.description
+                      }))}
+                    />
+                  )}
                 </div>}
               </div>
 
@@ -686,20 +777,77 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
                 </div>}
                 {hasPermission('users.authorization') && <div>
                   <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    分配角色
+                    分配角色模型
                   </label>
-                  <CustomSelect
-                    value={editingUser.roleId}
-                    onChange={val => setEditingUser({ ...editingUser, roleId: val })}
-                    modalTitle="调整账号角色"
-                    options={roles.map(r => ({
-                      value: r.id,
-                      label: r.name,
-                      description: r.description
-                    }))}
-                  />
+                  {featureConfig.enableMultiRole ? (
+                    <MultiRoleSelector
+                      roles={roles}
+                      selectedRoleIds={editingUser.roleIds || (editingUser.roleId ? [editingUser.roleId] : [])}
+                      onChange={ids => {
+                        const firstRoleId = ids[0] || '';
+                        const matchingRoles = roles.filter(r => ids.includes(r.id));
+                        setEditingUser({
+                          ...editingUser,
+                          roleIds: ids,
+                          roleId: firstRoleId,
+                          roleName: matchingRoles.map(r => r.name).join('、')
+                        });
+                      }}
+                    />
+                  ) : (
+                    <CustomSelect
+                      value={editingUser.roleId}
+                      onChange={val => {
+                        const r = roles.find(item => item.id === val);
+                        setEditingUser({
+                          ...editingUser,
+                          roleId: val,
+                          roleIds: [val],
+                          roleName: r?.name || ''
+                        });
+                      }}
+                      modalTitle="调整账号角色"
+                      options={roles.map(r => ({
+                        value: r.id,
+                        label: r.name,
+                        description: r.description
+                      }))}
+                    />
+                  )}
                 </div>}
               </div>
+
+              {featureConfig.enableUserDirectPermissions &&
+                hasPermission('users.authorization') &&
+                editingUser.id !== currentUser?.id &&
+                !editingUser.isAdministrator && (
+                <div className="p-3.5 rounded-2xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-900/50 flex items-center justify-between gap-3">
+                  <div className="flex items-center space-x-2.5">
+                    <div className="p-2 rounded-xl bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300">
+                      <Key className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="font-bold text-xs text-amber-950 dark:text-amber-200">
+                        用户独立直接权限
+                      </div>
+                      <div className="text-[11px] text-amber-700/80 dark:text-amber-400">
+                        当前已直接赋予 {editingUser.directPermissions?.length || 0} 项用户权限
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = { ...editingUser };
+                      setEditingUser(null);
+                      setDirectPermUser(target);
+                    }}
+                    className="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-semibold text-xs shadow-xs transition-all shrink-0"
+                  >
+                    配置直接权限
+                  </button>
+                </div>
+              )}
 
               {hasPermission('users.update') && <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -883,6 +1031,34 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
           </form>
         </div>,
         document.body
+      )}
+
+      {/* User Direct Permissions Modal */}
+      {directPermUser && (
+        <UserDirectPermissionsModal
+          user={directPermUser}
+          roles={roles}
+          allPermissions={allPermissions}
+          canEdit={hasPermission('users.authorization')}
+          onClose={() => setDirectPermUser(null)}
+          onSave={async (updatedPermissions) => {
+            const updatedUser = {
+              ...directPermUser,
+              directPermissions: updatedPermissions
+            };
+            await saveUserAuthorization(updatedUser);
+            addActivityLog(
+              '直接权限变更',
+              `已配置用户【${directPermUser.name}】的直接权限（现赋予 ${updatedPermissions.length} 项）`,
+              'info'
+            );
+            showAlert({
+              title: '配置已生效',
+              message: `用户【${directPermUser.name}】的直接权限已成功保存生效！`,
+              type: 'success'
+            });
+          }}
+        />
       )}
     </div>
   );

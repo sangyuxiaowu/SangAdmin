@@ -22,6 +22,12 @@ export interface LoginResponse {
   user: UserDto;
 }
 
+export interface UserRoleDto {
+  id: number;
+  name: string;
+  displayName: string;
+}
+
 export interface UserDto {
   id: number;
   uid: string;
@@ -35,7 +41,7 @@ export interface UserDto {
   lastLoginAt: string | null;
   isEnabled: boolean;
   isAdministrator: boolean;
-  roles: string[];
+  roles: UserRoleDto[];
   permissions: string[];
 }
 

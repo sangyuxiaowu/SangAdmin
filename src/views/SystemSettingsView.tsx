@@ -17,6 +17,7 @@ import { useAuth } from '../context/AuthContext';
 import { useModal } from '../context/ModalContext';
 import { CustomSelect } from '../components/common/CustomSelect';
 import { AccessDeniedView } from './AccessDeniedView';
+import { getFeatureConfig, setFeatureOverride } from '../config/features';
 
 interface SystemSettingsViewProps {
   onNavigate: (path: string) => void;
@@ -26,12 +27,39 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({ onNaviga
   const { hasPermission, addActivityLog } = useAuth();
   const { showAlert } = useModal();
 
+  const [featureConfig, setFeatureConfig] = useState(getFeatureConfig());
+
   const [maintenance, setMaintenance] = useState(false);
   const [sessionTimeout, setSessionTimeout] = useState('30');
   const [passwordMinLength, setPasswordMinLength] = useState('12');
   const [require2FA, setRequire2FA] = useState(true);
   const [apiRateLimit, setApiRateLimit] = useState('1000');
   const [logRetentionDays, setLogRetentionDays] = useState('90');
+
+  const handleToggleFeature = (key: 'multiRole' | 'directPermissions', currentVal: boolean) => {
+    const nextVal = !currentVal;
+    setFeatureOverride(key, nextVal);
+    setFeatureConfig(getFeatureConfig());
+    const label = key === 'multiRole' ? '用户多角色支持' : '用户直接权限设置';
+    addActivityLog('特性配置变更', `将【${label}】设置为 ${nextVal ? '开启' : '关闭'}`, 'info');
+    showAlert({
+      title: '特性配置已更新',
+      message: `已将【${label}】切换为：${nextVal ? '开启' : '关闭'}，系统界面将实时适配。`,
+      type: 'success'
+    });
+  };
+
+  const handleResetFeatures = () => {
+    setFeatureOverride('multiRole', null);
+    setFeatureOverride('directPermissions', null);
+    setFeatureConfig(getFeatureConfig());
+    addActivityLog('特性配置重置', '重置系统多角色与直接权限配置为 .env 环境变量预设值', 'info');
+    showAlert({
+      title: '已重置配置',
+      message: '已恢复为 .env 文件定义的环境变量原生默认值。',
+      type: 'info'
+    });
+  };
 
   if (!hasPermission('system:view')) {
     return <AccessDeniedView requiredPermission="system:view" onNavigate={onNavigate} />;
@@ -179,6 +207,115 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({ onNaviga
             </label>
           </div>
         </div>
+
+        {/* Feature Flags for Multi-Role and Direct Permissions */}
+        {!import.meta.env.PROD && <div className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <Layers className="w-4 h-4 text-indigo-500" />
+                <span>用户权限架构特性配置 (Feature Flags)</span>
+              </h3>
+              <p className="text-xs text-slate-400 mt-0.5">
+                与后端系统架构对齐，支持环境变量配置与控制台动态测试
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleResetFeatures}
+              className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 self-start sm:self-auto"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>重置为 .env 预设值</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Multi-Role Card */}
+            <div className="p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 flex flex-col justify-between">
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="font-bold text-xs text-slate-900 dark:text-slate-100">
+                    单用户多角色模型 (Multi-Role)
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                      featureConfig.enableMultiRole
+                        ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300'
+                        : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {featureConfig.enableMultiRole ? '已开启' : '已关闭'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed mb-3">
+                  环境变量：<code className="px-1 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 font-mono text-[10px]">VITE_ENABLE_MULTI_ROLE</code>
+                  <br />
+                  开启后支持为单个用户关联并继承多个角色身份，角色权限自动合并生效。
+                </p>
+              </div>
+
+              <div className="pt-3 border-t border-slate-200/60 dark:border-slate-800 flex items-center justify-between">
+                <span className="text-[11px] text-slate-400">
+                  .env 默认值: {featureConfig.env.multiRole ? 'true' : 'false'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleToggleFeature('multiRole', featureConfig.enableMultiRole)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                    featureConfig.enableMultiRole
+                      ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800 hover:bg-rose-100'
+                      : 'bg-emerald-600 text-white hover:bg-emerald-500 shadow-xs'
+                  }`}
+                >
+                  {featureConfig.enableMultiRole ? '切换为单角色模式' : '开启多角色模式'}
+                </button>
+              </div>
+            </div>
+
+            {/* Direct Permissions Card */}
+            <div className="p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 flex flex-col justify-between">
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="font-bold text-xs text-slate-900 dark:text-slate-100">
+                    用户直接权限设置 (Direct Permissions)
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                      featureConfig.enableUserDirectPermissions
+                        ? 'bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300'
+                        : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {featureConfig.enableUserDirectPermissions ? '已开启' : '已关闭'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed mb-3">
+                  环境变量：<code className="px-1 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 font-mono text-[10px]">VITE_ENABLE_USER_DIRECT_PERMISSIONS</code>
+                  <br />
+                  开启后管理员可脱离角色、直接为具体用户分配额外独立权限，与角色权限求并集生效。
+                </p>
+              </div>
+
+              <div className="pt-3 border-t border-slate-200/60 dark:border-slate-800 flex items-center justify-between">
+                <span className="text-[11px] text-slate-400">
+                  .env 默认值: {featureConfig.env.userDirectPermissions ? 'true' : 'false'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleToggleFeature('directPermissions', featureConfig.enableUserDirectPermissions)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                    featureConfig.enableUserDirectPermissions
+                      ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800 hover:bg-rose-100'
+                      : 'bg-indigo-600 text-white hover:bg-indigo-500 shadow-xs'
+                  }`}
+                >
+                  {featureConfig.enableUserDirectPermissions ? '关闭直接权限设置' : '开启直接权限设置'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>}
 
         {/* Database & Cluster Runtime Status */}
         <div className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-4">

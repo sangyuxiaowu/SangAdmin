@@ -27,12 +27,21 @@ interface RoleManagementViewProps {
 }
 
 export const RoleManagementView: React.FC<RoleManagementViewProps> = ({ onNavigate }) => {
-  const { roles, allPermissions, createRole, removeRole, saveRole } = usePermissions();
+  const { roles, allPermissions, createRole, removeRole, saveRole, reloadRoles, reloadPermissions } = usePermissions();
   const { hasPermission, addActivityLog } = useAuth();
   const { showAlert, showConfirm } = useModal();
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingRole, setEditingRole] = useState<Role | null>(null);
+
+  useEffect(() => {
+    if (!hasPermission('roles.read')) return;
+    const requests: Promise<unknown>[] = [reloadRoles()];
+    if (hasPermission('roles.create') || hasPermission('roles.update')) {
+      requests.push(reloadPermissions());
+    }
+    void Promise.all(requests).catch(() => undefined);
+  }, []);
 
   // New role form
   const [newRole, setNewRole] = useState({

@@ -21,6 +21,7 @@ import { useModal } from '../../context/ModalContext';
 import type { ThemeMode } from '../../types';
 import { MOCK_NOTIFICATIONS } from '$mock';
 import { DEFAULT_AVATAR } from '../../utils';
+import { getFeatureConfig } from '../../config/features';
 
 interface HeaderProps {
   onToggleMobileMenu: () => void;
@@ -42,6 +43,7 @@ export const Header: React.FC<HeaderProps> = ({
   const [themeDropdownOpen, setThemeDropdownOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [featureConfig, setFeatureConfig] = useState(getFeatureConfig);
 
   const [notifications, setNotifications] = useState(MOCK_NOTIFICATIONS);
 
@@ -64,6 +66,12 @@ export const Header: React.FC<HeaderProps> = ({
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  useEffect(() => {
+    const handleConfigChange = () => setFeatureConfig(getFeatureConfig());
+    window.addEventListener('feature-config-changed', handleConfigChange);
+    return () => window.removeEventListener('feature-config-changed', handleConfigChange);
   }, []);
 
   const unreadCount = notifications.filter(n => !n.read).length;
@@ -270,7 +278,11 @@ export const Header: React.FC<HeaderProps> = ({
                 {currentUser?.name}
               </span>
               <span className="text-[10px] text-indigo-600 dark:text-indigo-400 font-medium">
-                {currentUser?.roleName}
+                {featureConfig.enableMultiRole && ((currentUser?.roleIds && currentUser.roleIds.length > 1) ||
+                  (currentUser?.roleNames && currentUser.roleNames.length > 1) ||
+                  (currentUser?.roleName && currentUser.roleName.includes('、')))
+                  ? '多角色'
+                  : (currentUser?.roleNames?.[0] || currentUser?.roleName?.split('、')[0] || '')}
               </span>
             </div>
           </button>
@@ -282,10 +294,37 @@ export const Header: React.FC<HeaderProps> = ({
                   {currentUser?.name}
                 </p>
                 <p className="text-xs text-slate-400 truncate">{currentUser?.email}</p>
-                <div className="mt-2 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400">
-                  <ShieldCheck className="w-3 h-3 mr-1" />
-                  {currentUser?.roleName}
-                </div>
+                {(() => {
+                  const roleList: string[] = currentUser?.roleNames && currentUser.roleNames.length > 0
+                    ? currentUser.roleNames
+                    : currentUser?.roleName
+                    ? currentUser.roleName.split('、').map(s => s.trim()).filter(Boolean)
+                    : [];
+                  const displayedRoles = featureConfig.enableMultiRole ? roleList : roleList.slice(0, 1);
+
+                  if (displayedRoles.length === 0) {
+                    return (
+                      <div className="mt-2 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400">
+                        <ShieldCheck className="w-3 h-3 mr-1" />
+                        未分配角色
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {displayedRoles.map((rName, idx) => (
+                        <span
+                          key={idx}
+                          className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-950/80 text-indigo-600 dark:text-indigo-400 border border-indigo-100 dark:border-indigo-900/40"
+                        >
+                          <ShieldCheck className="w-3 h-3 mr-1 shrink-0" />
+                          <span>{rName}</span>
+                        </span>
+                      ))}
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="p-1 space-y-0.5">

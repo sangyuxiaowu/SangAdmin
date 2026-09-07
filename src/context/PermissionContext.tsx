@@ -1,9 +1,10 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState } from 'react';
 import type { Role, User, PermissionCode, PermissionNode } from '../types';
 import { DEFAULT_ROLES, DEFAULT_USERS, ALL_PERMISSIONS } from '$mock';
 import { api, getAccessToken } from '../api/client';
 import type { ResourceActionDto, ResourceDto, RoleDto, UserDto } from '../api/contracts';
 import { DEFAULT_AVATAR } from '../utils';
+import { getFeatureConfig } from '../config/features';
 
 interface PermissionContextType {
   roles: Role[];
@@ -26,18 +27,22 @@ interface PermissionContextType {
   resetUserPassword: (id: string, password: string, currentPassword: string) => Promise<void>;
   getRoleById: (id: string) => Role | undefined;
   getRolePermissions: (roleId: string) => PermissionCode[];
+  getUserEffectivePermissions: (user: User) => PermissionCode[];
   resetToDefaults: () => void;
   createRole: (name: string, permissions: PermissionCode[]) => Promise<void>;
   removeRole: (id: string) => Promise<void>;
-  reload: () => Promise<User[]>;
+  reloadUsers: (loadedRoles?: Role[]) => Promise<User[]>;
+  reloadRoles: () => Promise<Role[]>;
+  reloadPermissions: () => Promise<PermissionNode[]>;
 }
 
 const PermissionContext = createContext<PermissionContextType | undefined>(undefined);
 
 export const PermissionProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [roles, setRoles] = useState<Role[]>(DEFAULT_ROLES);
-  const [users, setUsers] = useState<User[]>(DEFAULT_USERS);
-  const [allPermissions, setAllPermissions] = useState<PermissionNode[]>(ALL_PERMISSIONS);
+  const isMockMode = import.meta.env.MODE === 'mock';
+  const [roles, setRoles] = useState<Role[]>(isMockMode ? DEFAULT_ROLES : []);
+  const [users, setUsers] = useState<User[]>(isMockMode ? DEFAULT_USERS : []);
+  const [allPermissions, setAllPermissions] = useState<PermissionNode[]>(isMockMode ? ALL_PERMISSIONS : []);
 
   const toRole = (role: RoleDto): Role => ({
     id: String(role.id),
@@ -52,27 +57,38 @@ export const PermissionProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   });
 
   const toUser = (user: UserDto, loadedRoles: Role[]): User => {
-    const roleCode = user.roles[0];
-    const role = loadedRoles.find(item => item.code === roleCode);
+    const userRoles = Array.isArray(user.roles) ? user.roles : [];
+    const matchingRoles = loadedRoles.filter(item =>
+      userRoles.some(role => String(role.id) === item.id || role.name === item.code)
+    );
+    const roleIds = userRoles.map(role => String(role.id));
+    const roleNames = userRoles.map(role => role.displayName);
+    const primaryRole = matchingRoles[0];
+    const directPermissions = (Array.isArray(user.permissions) ? user.permissions : []) as PermissionCode[];
+
+    const existingUser = users.find(u => u.id === String(user.id) || u.username === user.userName);
 
     return {
-    id: String(user.id),
-    username: user.userName,
-    name: user.nickname || user.userName,
-    email: user.email,
-    emailConfirmed: user.emailConfirmed,
-    avatar: DEFAULT_AVATAR,
-    phone: user.phoneNumber ?? '',
-    phoneNumberConfirmed: user.phoneNumberConfirmed,
-    department: '',
-    position: '',
-    roleId: role?.id || '',
-    roleName: role?.name ?? roleCode,
-    isAdministrator: user.isAdministrator,
-    status: user.isEnabled ? 'active' : 'suspended',
-    lastLogin: user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString() : '-',
-    createdAt: '',
-    bio: user.bio ?? '',
+      id: String(user.id),
+      username: user.userName,
+      name: user.nickname || user.userName,
+      email: user.email,
+      emailConfirmed: user.emailConfirmed,
+      avatar: existingUser?.avatar || DEFAULT_AVATAR,
+      phone: user.phoneNumber ?? '',
+      phoneNumberConfirmed: user.phoneNumberConfirmed,
+      department: existingUser?.department || '技术部',
+      position: existingUser?.position || '研发架构师',
+      roleId: roleIds[0] || primaryRole?.id || '',
+      roleName: roleNames.join('、'),
+      roleIds,
+      roleNames,
+      directPermissions,
+      isAdministrator: Boolean(user.isAdministrator || matchingRoles.some(r => r.isAdministrator)),
+      status: user.isEnabled ? 'active' : 'suspended',
+      lastLogin: user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString() : '-',
+      createdAt: existingUser?.createdAt || '',
+      bio: user.bio ?? '',
     };
   };
 
@@ -83,31 +99,34 @@ export const PermissionProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     category: resource.resourceName as PermissionNode['category'],
   });
 
-  const reload = async (): Promise<User[]> => {
+  const reloadUsers = async (loadedRoles = roles): Promise<User[]> => {
     if (!getAccessToken()) return [];
 
-    const [usersResponse, rolesResponse, permissionsResponse] = await Promise.all([
-      api.queryUsers(),
-      api.queryRoles(),
-      api.getResources(),
-    ]);
-    const loadedRoles = rolesResponse.data.data.map(toRole);
+    const usersResponse = await api.queryUsers();
     const loadedUsers = usersResponse.data.data.map(user => toUser(user, loadedRoles));
     setUsers(loadedUsers);
-    setRoles(loadedRoles);
-    setAllPermissions(permissionsResponse.data.flatMap(resource =>
-      resource.actions.map(action => toPermission(resource, action))
-    ));
     return loadedUsers;
   };
 
-  useEffect(() => {
-    void reload().catch(() => {
-      setUsers([]);
-      setRoles([]);
-      setAllPermissions([]);
-    });
-  }, []);
+  const reloadRoles = async (): Promise<Role[]> => {
+    if (!getAccessToken()) return [];
+
+    const response = await api.queryRoles();
+    const loadedRoles = response.data.data.map(toRole);
+    setRoles(loadedRoles);
+    return loadedRoles;
+  };
+
+  const reloadPermissions = async (): Promise<PermissionNode[]> => {
+    if (!getAccessToken()) return [];
+
+    const response = await api.getResources();
+    const loadedPermissions = response.data.flatMap(resource =>
+      resource.actions.map(action => toPermission(resource, action))
+    );
+    setAllPermissions(loadedPermissions);
+    return loadedPermissions;
+  };
 
   const addRole = (roleData: Omit<Role, 'id' | 'createdAt' | 'updatedAt'>) => {
     const now = new Date().toISOString().split('T')[0];
@@ -131,7 +150,7 @@ export const PermissionProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const deleteRole = (id: string): boolean => {
     const roleToDelete = roles.find(r => r.id === id);
     if (roleToDelete?.isAdministrator) return false;
-    const isUsed = users.some(u => u.roleId === id);
+    const isUsed = users.some(u => u.roleId === id || (u.roleIds && u.roleIds.includes(id)));
     if (isUsed) return false;
 
     setRoles(prev => prev.filter(r => r.id !== id));
@@ -151,7 +170,7 @@ export const PermissionProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       description: role.description,
       permissions: role.permissions,
     });
-    await reload();
+    await reloadRoles();
   };
 
   const saveRoles = async (changedRoles: Role[]) => {
@@ -160,7 +179,7 @@ export const PermissionProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       description: role.description,
       permissions: role.permissions,
     })));
-    await reload();
+    await reloadRoles();
   };
 
   const addUser = (userData: Omit<User, 'id' | 'createdAt' | 'lastLogin'>) => {
@@ -181,7 +200,7 @@ export const PermissionProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     password: string,
     assignRole: boolean
   ) => {
-    const role = roles.find(item => item.id === userData.roleId);
+    const config = getFeatureConfig();
     const response = await api.createUser({
       userName: userData.username,
       nickname: userData.name,
@@ -190,25 +209,52 @@ export const PermissionProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       password,
       isEnabled: userData.status === 'active',
     });
-    if (assignRole && role) {
+
+    if (assignRole) {
+      let assignedRoleCodes: string[] = [];
+      if (config.enableMultiRole && userData.roleIds && userData.roleIds.length > 0) {
+        assignedRoleCodes = userData.roleIds
+          .map(id => roles.find(r => r.id === id)?.code)
+          .filter((code): code is string => Boolean(code));
+      } else if (userData.roleId) {
+        const singleRole = roles.find(item => item.id === userData.roleId);
+        if (singleRole) assignedRoleCodes = [singleRole.code];
+      }
+
+      const assignedPermissions = (config.enableUserDirectPermissions && userData.directPermissions)
+        ? userData.directPermissions
+        : [];
+
       await api.updateUserAuthorization(String(response.data.id), {
-        roles: [role.code],
-        permissions: [],
+        roles: assignedRoleCodes,
+        permissions: assignedPermissions,
       });
     }
-    await reload();
+    await reloadUsers();
   };
 
   const updateUser = (id: string, updates: Partial<User>) => {
     setUsers(prev =>
       prev.map(u => {
         if (u.id === id) {
-          let roleName = u.roleName;
-          if (updates.roleId) {
-            const r = roles.find(role => role.id === updates.roleId);
-            if (r) roleName = r.name;
+          let roleIds = updates.roleIds ?? u.roleIds ?? (u.roleId ? [u.roleId] : []);
+          if (updates.roleId && (!updates.roleIds || updates.roleIds.length === 0)) {
+            roleIds = [updates.roleId];
           }
-          return { ...u, ...updates, roleName };
+          const matchingRoles = roles.filter(r => roleIds.includes(r.id));
+          const roleNames = matchingRoles.map(r => r.name);
+          const roleName = roleNames.length > 0 ? roleNames.join('、') : u.roleName;
+          const roleId = roleIds[0] ?? u.roleId;
+
+          return {
+            ...u,
+            ...updates,
+            roleId,
+            roleName,
+            roleIds,
+            roleNames,
+            directPermissions: updates.directPermissions ?? u.directPermissions ?? [],
+          };
         }
         return u;
       })
@@ -221,21 +267,36 @@ export const PermissionProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       email: user.email,
       phoneNumber: user.phone.trim() || null,
     });
-    await reload();
+    await reloadUsers();
   };
 
   const saveUserAuthorization = async (user: User) => {
-    const role = roles.find(item => item.id === user.roleId);
+    const config = getFeatureConfig();
+    let assignedRoleCodes: string[] = [];
+
+    if (config.enableMultiRole && user.roleIds && user.roleIds.length > 0) {
+      assignedRoleCodes = user.roleIds
+        .map(id => roles.find(r => r.id === id)?.code)
+        .filter((code): code is string => Boolean(code));
+    } else {
+      const singleRole = roles.find(item => item.id === user.roleId);
+      if (singleRole) assignedRoleCodes = [singleRole.code];
+    }
+
+    const assignedPermissions = (config.enableUserDirectPermissions && user.directPermissions)
+      ? user.directPermissions
+      : [];
+
     await api.updateUserAuthorization(user.id, {
-      roles: role ? [role.code] : [],
-      permissions: [],
+      roles: assignedRoleCodes,
+      permissions: assignedPermissions,
     });
-    await reload();
+    await reloadUsers();
   };
 
   const saveUserStatus = async (user: User) => {
     await api.updateUserStatus(user.id, { isEnabled: user.status === 'active' });
-    await reload();
+    await reloadUsers();
   };
 
   const deleteUser = (id: string) => {
@@ -244,7 +305,7 @@ export const PermissionProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const removeUser = async (id: string) => {
     await api.deleteUser(id);
-    await reload();
+    await reloadUsers();
   };
 
   const resetUserPassword = async (id: string, password: string, currentPassword: string) => {
@@ -260,6 +321,19 @@ export const PermissionProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     return role ? role.permissions : [];
   };
 
+  const getUserEffectivePermissions = (user: User): PermissionCode[] => {
+    const userRoleIds = user.roleIds && user.roleIds.length > 0 ? user.roleIds : (user.roleId ? [user.roleId] : []);
+    const matchingRoles = roles.filter(r => userRoleIds.includes(r.id));
+
+    if (user.isAdministrator || matchingRoles.some(r => r.isAdministrator)) {
+      return allPermissions.map(p => p.code);
+    }
+
+    const rolePerms = matchingRoles.flatMap(r => r.permissions);
+    const directPerms = user.directPermissions || [];
+    return Array.from(new Set([...rolePerms, ...directPerms]));
+  };
+
   const resetToDefaults = () => {
     setRoles(DEFAULT_ROLES);
     setUsers(DEFAULT_USERS);
@@ -268,12 +342,12 @@ export const PermissionProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const createRole = async (name: string, permissions: PermissionCode[], displayName = name, description = '') => {
     await api.createRole({ name, displayName, description, permissions });
-    await reload();
+    await reloadRoles();
   };
 
   const removeRole = async (id: string) => {
     await api.deleteRole(id);
-    await reload();
+    await reloadRoles();
   };
 
   return (
@@ -299,10 +373,13 @@ export const PermissionProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         resetUserPassword,
         getRoleById,
         getRolePermissions,
+        getUserEffectivePermissions,
         resetToDefaults,
         createRole,
         removeRole,
-        reload
+        reloadUsers,
+        reloadRoles,
+        reloadPermissions
       }}
     >
       {children}

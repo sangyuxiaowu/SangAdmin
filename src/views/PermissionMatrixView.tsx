@@ -21,7 +21,7 @@ interface PermissionMatrixViewProps {
 }
 
 export const PermissionMatrixView: React.FC<PermissionMatrixViewProps> = ({ onNavigate }) => {
-  const { roles, allPermissions, saveRoles } = usePermissions();
+  const { roles, allPermissions, saveRoles, reloadRoles, reloadPermissions } = usePermissions();
   const { hasPermission, addActivityLog } = useAuth();
   const { showAlert } = useModal();
 
@@ -30,6 +30,13 @@ export const PermissionMatrixView: React.FC<PermissionMatrixViewProps> = ({ onNa
   const [saving, setSaving] = useState(false);
   const [draftPermissions, setDraftPermissions] = useState<Record<string, PermissionCode[]>>({});
   const [changedRoleIds, setChangedRoleIds] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!hasPermission('permissions.read')) return;
+    const requests = [reloadPermissions()];
+    if (hasPermission('roles.read')) requests.push(reloadRoles());
+    void Promise.all(requests).catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     setDraftPermissions(Object.fromEntries(roles.map(role => [role.id, role.permissions])));

@@ -84,6 +84,9 @@ export interface User {
   position: string;
   roleId: string;
   roleName?: string;
+  roleIds?: string[];
+  roleNames?: string[];
+  directPermissions?: PermissionCode[];
   isAdministrator?: boolean;
   status: UserStatus;
   lastLogin: string;
