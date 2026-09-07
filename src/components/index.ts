@@ -24,3 +24,6 @@ export { ResultCard } from './business/result-status/ResultCard';
 export { NotificationCategoryTabs } from './business/notifications/NotificationCategoryTabs';
 export { NotificationListItem } from './business/notifications/NotificationListItem';
 export { NotificationDetailModal } from './business/notifications/NotificationDetailModal';
+
+// Instant Messaging & AI Bot Widget
+export { ImChatWidget } from './business/im';

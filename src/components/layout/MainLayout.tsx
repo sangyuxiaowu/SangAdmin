@@ -17,6 +17,7 @@ import { StepFormView } from '../../views/StepFormView';
 import { ResourceListView } from '../../views/ResourceListView';
 import { NotificationsView } from '../../views/NotificationsView';
 import { ResultStatusView } from '../../views/ResultStatusView';
+import { ImChatWidget } from '../business/im';
 
 const DEFAULT_PATH = '/dashboard';
 
@@ -140,6 +141,9 @@ export const MainLayout: React.FC = () => {
         onClose={() => setCommandPaletteOpen(false)}
         onNavigate={handleNavigate}
       />
+
+      {/* 独立即时通讯与智能助手模块 (可直接单行移除) */}
+      <ImChatWidget onNavigate={handleNavigate} />
     </div>
   );
 };
