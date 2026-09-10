@@ -1,23 +1,24 @@
-import React, { useEffect, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
 import { CommandPalette } from '../common/CommandPalette';
-import { DashboardView } from '../../views/DashboardView';
-import { AnalyticsView } from '../../views/AnalyticsView';
-import { UserManagementView } from '../../views/UserManagementView';
-import { OrgManagementView } from '../../views/OrgManagementView';
-import { RoleManagementView } from '../../views/RoleManagementView';
-import { PermissionMatrixView } from '../../views/PermissionMatrixView';
-import { ProfileView } from '../../views/ProfileView';
-import { TwoFactorAuthView } from '../../views/TwoFactorAuthView';
-import { AuthSecurityView } from '../../views/AuthSecurityView';
-import { SystemSettingsView } from '../../views/SystemSettingsView';
-import { AuditLogView } from '../../views/AuditLogView';
-import { StepFormView } from '../../views/StepFormView';
-import { ResourceListView } from '../../views/ResourceListView';
-import { NotificationsView } from '../../views/NotificationsView';
-import { ResultStatusView } from '../../views/ResultStatusView';
 import { ImChatWidget } from '../business/im';
+
+const DashboardView = lazy(() => import('../../views/DashboardView').then(({ DashboardView }) => ({ default: DashboardView })));
+const AnalyticsView = lazy(() => import('../../views/AnalyticsView').then(({ AnalyticsView }) => ({ default: AnalyticsView })));
+const UserManagementView = lazy(() => import('../../views/UserManagementView').then(({ UserManagementView }) => ({ default: UserManagementView })));
+const OrgManagementView = lazy(() => import('../../views/OrgManagementView').then(({ OrgManagementView }) => ({ default: OrgManagementView })));
+const RoleManagementView = lazy(() => import('../../views/RoleManagementView').then(({ RoleManagementView }) => ({ default: RoleManagementView })));
+const PermissionMatrixView = lazy(() => import('../../views/PermissionMatrixView').then(({ PermissionMatrixView }) => ({ default: PermissionMatrixView })));
+const ProfileView = lazy(() => import('../../views/ProfileView').then(({ ProfileView }) => ({ default: ProfileView })));
+const TwoFactorAuthView = lazy(() => import('../../views/TwoFactorAuthView').then(({ TwoFactorAuthView }) => ({ default: TwoFactorAuthView })));
+const AuthSecurityView = lazy(() => import('../../views/AuthSecurityView').then(({ AuthSecurityView }) => ({ default: AuthSecurityView })));
+const SystemSettingsView = lazy(() => import('../../views/SystemSettingsView').then(({ SystemSettingsView }) => ({ default: SystemSettingsView })));
+const AuditLogView = lazy(() => import('../../views/AuditLogView').then(({ AuditLogView }) => ({ default: AuditLogView })));
+const StepFormView = lazy(() => import('../../views/StepFormView').then(({ StepFormView }) => ({ default: StepFormView })));
+const ResourceListView = lazy(() => import('../../views/ResourceListView').then(({ ResourceListView }) => ({ default: ResourceListView })));
+const NotificationsView = lazy(() => import('../../views/NotificationsView').then(({ NotificationsView }) => ({ default: NotificationsView })));
+const ResultStatusView = lazy(() => import('../../views/ResultStatusView').then(({ ResultStatusView }) => ({ default: ResultStatusView })));
 
 const DEFAULT_PATH = '/dashboard';
 
@@ -111,7 +112,9 @@ export const MainLayout: React.FC = () => {
 
         {/* Dynamic View Route Content */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
-          {renderActiveView()}
+          <Suspense fallback={<div className="min-h-96 animate-pulse rounded-xl bg-slate-200/60 dark:bg-slate-800/60" />}>
+            {renderActiveView()}
+          </Suspense>
         </main>
 
         {/* Footer */}
