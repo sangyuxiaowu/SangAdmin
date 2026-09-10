@@ -382,7 +382,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                   全站实时操作痕迹与审计 Feed
                 </h3>
               </div>
-              {hasPermission('audit:view') && (
+              {hasPermission('auth-audit:read') && (
                 <button
                   onClick={() => onNavigate('/audit')}
                   className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-1 font-semibold"

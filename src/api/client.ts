@@ -1,4 +1,4 @@
-import type { ApiResponse, AuthIpBanInfo, AuthSecuritySettings, BanIpRequest, CreateRoleRequest, CreateUserRequest, LoginRequest, LoginResponse, PagedResponse, ResourceDto, RoleDto, UpdateProfileRequest, UpdateRoleRequest, UpdateUserAuthorizationRequest, UpdateUserRequest, UpdateUserStatusRequest, UserDto, UserQueryParameters } from './contracts';
+import type { ApiResponse, AuthAuditLogItem, AuthAuditLogQueryParameters, AuthIpBanInfo, AuthSecuritySettings, BanIpRequest, CreateRoleRequest, CreateUserRequest, LoginRequest, LoginResponse, PagedResponse, ResourceDto, RoleDto, UpdateProfileRequest, UpdateRoleRequest, UpdateUserAuthorizationRequest, UpdateUserRequest, UpdateUserStatusRequest, UserDto, UserQueryParameters } from './contracts';
 
 const accessTokenKey = 'sang_access_token';
 const isMockMode = import.meta.env.MODE === 'mock';
@@ -92,6 +92,23 @@ export const api = {
     return isMockMode
       ? (await import('./mockApi')).mockApi.getProfile()
       : request<UserDto>('/api/auth/profile');
+  },
+
+  async queryAuthAuditLogs(params?: AuthAuditLogQueryParameters): Promise<ApiResponse<PagedResponse<AuthAuditLogItem>>> {
+    if (isMockMode) {
+      return (await import('./mockApi')).mockApi.queryAuthAuditLogs(params);
+    }
+    const query = new URLSearchParams();
+    query.set('pageIndex', String(params?.pageIndex ?? 1));
+    query.set('pageSize', String(params?.pageSize ?? 20));
+    if (params?.keyword) query.set('keyword', params.keyword);
+    if (params?.action) query.set('action', params.action);
+    if (params?.outcome) query.set('outcome', params.outcome);
+    if (params?.actorUserId) query.set('actorUserId', params.actorUserId);
+    if (params?.correlationId) query.set('correlationId', params.correlationId);
+    if (params?.startedAtUtc) query.set('startedAtUtc', params.startedAtUtc);
+    if (params?.endedAtUtc) query.set('endedAtUtc', params.endedAtUtc);
+    return request<PagedResponse<AuthAuditLogItem>>(`/api/auth-audit-logs?${query.toString()}`);
   },
 
   async updateProfile(requestBody: UpdateProfileRequest): Promise<ApiResponse<UserDto>> {

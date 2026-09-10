@@ -152,9 +152,9 @@ export const ALL_PERMISSIONS: PermissionNode[] = [
     category: '系统配置'
   },
   {
-    code: 'audit:view',
-    name: '查看审计日志',
-    description: '允许检索全站操作痕迹',
+    code: 'auth-audit:read',
+    name: '查看认证审计日志',
+    description: '允许检索认证服务操作痕迹',
     category: '审计日志'
   }
 ];
@@ -187,7 +187,7 @@ export const DEFAULT_ROLES: Role[] = [
       'roles.read',
       'auth-security.read', 'auth-security.update', 'auth-security.ban',
       'auth-security.unban', 'auth-security.clear',
-      'system:view', 'system:config', 'audit:view'
+      'system:view', 'system:config', 'auth-audit:read'
     ]
   },
   {
@@ -202,7 +202,7 @@ export const DEFAULT_ROLES: Role[] = [
     permissions: [
       'dashboard:view', 'dashboard:export',
       'analytics:view', 'analytics:export',
-      'audit:view'
+      'auth-audit:read'
     ]
   },
   {

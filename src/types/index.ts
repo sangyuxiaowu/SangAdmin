@@ -28,7 +28,7 @@ export type PermissionCode =
   | 'auth-security.clear'
   | 'system:view'
   | 'system:config'
-  | 'audit:view';
+  | 'auth-audit:read';
 
 export interface PermissionNode {
   code: PermissionCode;

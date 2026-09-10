@@ -11,6 +11,34 @@ export interface PagedResponse<T> {
   size: number;
 }
 
+export interface AuthAuditLogQueryParameters {
+  pageIndex?: number;
+  pageSize?: number;
+  keyword?: string;
+  action?: string;
+  outcome?: string;
+  actorUserId?: string;
+  correlationId?: string;
+  startedAtUtc?: string;
+  endedAtUtc?: string;
+}
+
+export interface AuthAuditLogItem {
+  id: number;
+  serviceName: string;
+  action: string;
+  resourceType: string;
+  resourceId: string | null;
+  outcome: string;
+  actorUserId: string | null;
+  actorUserName: string | null;
+  clientIp: string | null;
+  correlationId: string | null;
+  traceId: string | null;
+  summary: string | null;
+  occurredAtUtc: string;
+}
+
 export interface LoginRequest {
   userName: string;
   password: string;

@@ -1,5 +1,7 @@
 import type {
   ApiResponse,
+  AuthAuditLogItem,
+  AuthAuditLogQueryParameters,
   AuthIpBanInfo,
   AuthSecuritySettings,
   BanIpRequest,
@@ -122,6 +124,17 @@ let authSecuritySettings: AuthSecuritySettings = {
   enableAccountLockout: false,
 };
 let authIpBans: AuthIpBanInfo[] = [];
+const authAuditLogs: AuthAuditLogItem[] = [
+  { id: 1, serviceName: 'auth-service', action: 'auth.login.success', resourceType: 'account', resourceId: 'usr-1', outcome: 'success', actorUserId: 'usr-1', actorUserName: '周明远', clientIp: '192.168.1.18', correlationId: 'demo-login-001', traceId: '9f6b6a8e1c924e2eb8d49f1455b31d01', summary: '登录成功', occurredAtUtc: '2026-09-10T08:30:00.000Z' },
+  { id: 2, serviceName: 'auth-service', action: 'users.authorization.update', resourceType: 'user', resourceId: 'usr-3', outcome: 'success', actorUserId: 'usr-1', actorUserName: '周明远', clientIp: '192.168.1.18', correlationId: 'demo-admin-002', traceId: '2c49af493fa14809954354e32d7ac8bb', summary: '更新用户角色和直接权限', occurredAtUtc: '2026-09-10T08:10:00.000Z' },
+  { id: 3, serviceName: 'auth-service', action: 'auth.login.failure', resourceType: 'account', resourceId: 'unknown-user', outcome: 'failure', actorUserId: null, actorUserName: null, clientIp: '203.0.113.21', correlationId: 'demo-login-003', traceId: '60d752da70cb4ee5b4bdb3a741a210f0', summary: '用户名或密码错误', occurredAtUtc: '2026-09-10T07:45:00.000Z' },
+  { id: 4, serviceName: 'auth-service', action: 'auth-security.ip-ban', resourceType: 'ip', resourceId: '203.0.113.21', outcome: 'success', actorUserId: 'usr-1', actorUserName: '周明远', clientIp: '192.168.1.18', correlationId: 'demo-security-004', traceId: '3b6dac7c0d654d8f9617c95eb0312961', summary: '手动封禁 IP', occurredAtUtc: '2026-09-10T07:46:00.000Z' },
+  { id: 5, serviceName: 'auth-service', action: 'users.status.update', resourceType: 'user', resourceId: 'usr-10', outcome: 'success', actorUserId: 'usr-1', actorUserName: '周明远', clientIp: '192.168.1.18', correlationId: 'demo-admin-005', traceId: '1a3c1ddc2cda4f16bc176c4d21d62f3a', summary: '禁用用户', occurredAtUtc: '2026-09-10T07:30:00.000Z' },
+  { id: 6, serviceName: 'auth-service', action: 'users.delete', resourceType: 'user', resourceId: 'usr-12', outcome: 'success', actorUserId: 'usr-1', actorUserName: '周明远', clientIp: '192.168.1.18', correlationId: 'demo-admin-006', traceId: 'f291850cbb6948cf900dc46bc06ecf18', summary: '删除用户', occurredAtUtc: '2026-09-10T07:20:00.000Z' },
+  { id: 7, serviceName: 'auth-service', action: 'auth.logout', resourceType: 'account', resourceId: 'usr-3', outcome: 'success', actorUserId: 'usr-3', actorUserName: '陈明哲', clientIp: '180.168.90.12', correlationId: 'demo-login-007', traceId: 'bd074213ab3342e9af91c92e09b00712', summary: '用户主动退出登录', occurredAtUtc: '2026-09-10T07:00:00.000Z' },
+  { id: 8, serviceName: 'auth-service', action: 'users.password.reset', resourceType: 'user', resourceId: 'usr-8', outcome: 'success', actorUserId: 'usr-1', actorUserName: '周明远', clientIp: '192.168.1.18', correlationId: 'demo-admin-008', traceId: '5d2cc0535d7949839bfa6716c43f9014', summary: '管理员重置用户密码', occurredAtUtc: '2026-09-10T06:50:00.000Z' },
+  { id: 9, serviceName: 'auth-service', action: 'roles.delete', resourceType: 'role', resourceId: 'role-legacy', outcome: 'success', actorUserId: 'usr-1', actorUserName: '周明远', clientIp: '192.168.1.18', correlationId: 'demo-admin-009', traceId: 'c4f19a70e7504e398bd5a6c660623103', summary: '删除角色', occurredAtUtc: '2026-09-10T06:40:00.000Z' },
+];
 
 export const mockApi = {
   login(request: LoginRequest): ApiResponse<LoginResponse> {
@@ -166,6 +179,22 @@ export const mockApi = {
       bio: request.bio,
     };
     return success(currentUser);
+  },
+
+  queryAuthAuditLogs(params?: AuthAuditLogQueryParameters): ApiResponse<PagedResponse<AuthAuditLogItem>> {
+    const pageIndex = params?.pageIndex ?? 1;
+    const pageSize = params?.pageSize ?? 20;
+    const keyword = params?.keyword?.trim().toLowerCase();
+    let logs = [...authAuditLogs];
+    if (keyword) {
+      logs = logs.filter(log => [log.action, log.resourceType, log.resourceId, log.actorUserId, log.actorUserName, log.summary]
+        .some(value => value?.toLowerCase().includes(keyword)));
+    }
+    if (params?.outcome) logs = logs.filter(log => log.outcome === params.outcome);
+    if (params?.startedAtUtc) logs = logs.filter(log => log.occurredAtUtc >= params.startedAtUtc!);
+    if (params?.endedAtUtc) logs = logs.filter(log => log.occurredAtUtc <= params.endedAtUtc!);
+    const start = (pageIndex - 1) * pageSize;
+    return success({ data: logs.slice(start, start + pageSize), count: logs.length, page: pageIndex, size: pageSize });
   },
 
   queryUsers(params?: UserQueryParameters): ApiResponse<PagedResponse<UserDto>> {

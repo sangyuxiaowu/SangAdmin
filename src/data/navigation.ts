@@ -123,7 +123,7 @@ export const NAV_ITEMS: NavItem[] = [
         title: '全站审计日志',
         icon: 'FileText',
         path: '/audit',
-        permission: 'audit:view'
+        permission: 'auth-audit:read'
       }
     ]
   }
