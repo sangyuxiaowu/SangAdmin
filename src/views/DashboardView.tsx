@@ -64,7 +64,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   const activeUserCount = users.filter(u => u.status === 'active').length;
 
   return (
-    <div className="space-y-6 animate-fade-in">
+    <div className="space-y-6 max-w-6xl mx-auto animate-fade-in">
       {/* Top Banner / Welcome Card */}
       <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-indigo-900 via-indigo-800 to-slate-900 p-6 sm:p-8 text-white shadow-xl shadow-indigo-900/10">
         <div className="absolute right-0 top-0 bottom-0 w-1/2 opacity-20 pointer-events-none bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-cyan-400 via-violet-400 to-transparent" />

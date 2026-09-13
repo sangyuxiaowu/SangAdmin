@@ -495,7 +495,7 @@ export const OrgManagementView: React.FC<OrgManagementViewProps> = ({ onNavigate
   ];
 
   return (
-    <div className="space-y-6 animate-fade-in">
+    <div className="space-y-6 max-w-6xl mx-auto animate-fade-in">
       {/* Header Banner */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 rounded-2xl p-5 shadow-sm relative overflow-hidden">
         <div className="absolute -right-8 -bottom-8 w-48 h-48 bg-gradient-to-br from-indigo-500/10 to-purple-500/10 rounded-full blur-2xl pointer-events-none" />

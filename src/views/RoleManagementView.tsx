@@ -224,7 +224,7 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({ onNaviga
   }, [editingRole, isAddModalOpen]);
 
   return (
-    <div className="space-y-6 animate-fade-in">
+    <div className="space-y-6 max-w-6xl mx-auto animate-fade-in">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm">
         <div>
