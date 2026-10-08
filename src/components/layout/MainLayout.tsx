@@ -3,6 +3,8 @@ import { Sidebar } from './Sidebar';
 import { Header } from './Header';
 import { CommandPalette } from '../common/CommandPalette';
 import { ImChatWidget } from '../business/im';
+import { useAuth } from '../../context/AuthContext';
+import { MaintenanceNotice } from '../common/MaintenanceNotice';
 
 const DashboardView = lazy(() => import('../../views/DashboardView').then(({ DashboardView }) => ({ default: DashboardView })));
 const AnalyticsView = lazy(() => import('../../views/AnalyticsView').then(({ AnalyticsView }) => ({ default: AnalyticsView })));
@@ -25,6 +27,7 @@ const DEFAULT_PATH = '/dashboard';
 const getHashPath = () => window.location.hash.slice(1) || DEFAULT_PATH;
 
 export const MainLayout: React.FC = () => {
+  const { maintenanceMode, currentUser } = useAuth();
   const [currentPath, setCurrentPath] = useState(getHashPath);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -112,6 +115,7 @@ export const MainLayout: React.FC = () => {
 
         {/* Dynamic View Route Content */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+          {maintenanceMode && !currentUser?.isAdministrator && <MaintenanceNotice />}
           <Suspense fallback={<div className="min-h-96 animate-pulse rounded-xl bg-slate-200/60 dark:bg-slate-800/60" />}>
             {renderActiveView()}
           </Suspense>

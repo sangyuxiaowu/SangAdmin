@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Sliders,
   ShieldAlert,
@@ -15,7 +15,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useModal } from '../context/ModalContext';
-import { CustomSelect } from '../components/common/CustomSelect';
+import { api } from '../api/client';
+import type { SystemPolicySettings } from '../api/contracts';
 import { AccessDeniedView } from './AccessDeniedView';
 import { getFeatureConfig, setFeatureOverride } from '../config/features';
 
@@ -24,8 +25,11 @@ interface SystemSettingsViewProps {
 }
 
 export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({ onNavigate }) => {
-  const { hasPermission, addActivityLog } = useAuth();
+  const { hasPermission, addActivityLog, maintenanceMode, currentUser } = useAuth();
   const { showAlert } = useModal();
+  const canRead = hasPermission('system-policy.read');
+  const canUpdate = hasPermission('system-policy.update');
+  const writesBlocked = maintenanceMode && !currentUser?.isAdministrator;
 
   const [featureConfig, setFeatureConfig] = useState(getFeatureConfig());
 
@@ -35,6 +39,33 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({ onNaviga
   const [require2FA, setRequire2FA] = useState(true);
   const [apiRateLimit, setApiRateLimit] = useState('1000');
   const [logRetentionDays, setLogRetentionDays] = useState('90');
+  const [auditLogPersistence, setAuditLogPersistence] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [reloadVersion, setReloadVersion] = useState(0);
+
+  const applySettings = (settings: SystemPolicySettings) => {
+    setSessionTimeout(String(settings.idleSessionTimeoutMinutes));
+    setPasswordMinLength(String(settings.minimumPasswordLength));
+    setApiRateLimit(String(settings.apiRequestsPerMinute));
+    setLogRetentionDays(String(settings.auditLogRetentionDays));
+    setAuditLogPersistence(settings.auditLogPersistenceEnabled);
+    setRequire2FA(settings.requireTwoFactorAuthentication);
+    setMaintenance(settings.maintenanceMode);
+  };
+
+  useEffect(() => {
+    if (!canRead) return;
+    let active = true;
+    setIsLoading(true);
+    setLoadError('');
+    void api.getSystemPolicySettings()
+      .then(response => { if (active) applySettings(response.data); })
+      .catch(error => { if (active) setLoadError(error instanceof Error ? error.message : '无法读取系统策略'); })
+      .finally(() => { if (active) setIsLoading(false); });
+    return () => { active = false; };
+  }, [canRead, reloadVersion]);
 
   const handleToggleFeature = (key: 'multiRole' | 'directPermissions', currentVal: boolean) => {
     const nextVal = !currentVal;
@@ -61,13 +92,13 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({ onNaviga
     });
   };
 
-  if (!hasPermission('system:view')) {
-    return <AccessDeniedView requiredPermission="system:view" onNavigate={onNavigate} />;
+  if (!canRead) {
+    return <AccessDeniedView requiredPermission="system-policy.read" onNavigate={onNavigate} />;
   }
 
-  const handleSaveConfig = (e: React.FormEvent) => {
+  const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!hasPermission('system:config')) {
+    if (!canUpdate || writesBlocked || isLoading || isSaving || loadError) {
       showAlert({
         title: '权限拦截',
         message: '权限不足：无法变更系统参数配置',
@@ -75,12 +106,36 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({ onNaviga
       });
       return;
     }
-    addActivityLog('更新核心策略', '成功保存了会话超时、密码强度及全局维护状态策略', 'success');
-    showAlert({
-      title: '策略更新成功',
-      message: '核心系统策略参数已成功保存并立即生效。',
-      type: 'success'
-    });
+    const settings: SystemPolicySettings = {
+      idleSessionTimeoutMinutes: Number(sessionTimeout),
+      minimumPasswordLength: Number(passwordMinLength),
+      apiRequestsPerMinute: Number(apiRateLimit),
+      auditLogPersistenceEnabled: auditLogPersistence,
+      auditLogRetentionDays: Number(logRetentionDays),
+      requireTwoFactorAuthentication: require2FA,
+      maintenanceMode: maintenance,
+    };
+    const limits: [number, number, number][] = [
+      [settings.idleSessionTimeoutMinutes, 1, 1440],
+      [settings.minimumPasswordLength, 8, 128],
+      [settings.apiRequestsPerMinute, 1, 1000000],
+      [settings.auditLogRetentionDays, 1, 36500],
+    ];
+    if (limits.some(([value, minimum, maximum]) => !Number.isInteger(value) || value < minimum || value > maximum)) {
+      showAlert({ title: '策略无效', message: '请填写允许范围内的整数。', type: 'warning' });
+      return;
+    }
+    setIsSaving(true);
+    try {
+      const response = await api.updateSystemPolicySettings(settings);
+      applySettings(response.data);
+      addActivityLog('更新核心策略', '保存系统策略配置', 'success');
+      showAlert({ title: '策略已保存', message: '当前会话的锁定和密码提示将在重新登录后更新。', type: 'success' });
+    } catch (error) {
+      showAlert({ title: '保存失败', message: error instanceof Error ? error.message : '无法保存系统策略', type: 'danger' });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -97,12 +152,21 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({ onNaviga
             </h1>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            管理全站无操作超时锁定、密码复杂度、维护模式以及分布式容器节点健康状态
+            管理会话锁定、密码长度、审计保留与维护状态
           </p>
         </div>
+        <button type="button" onClick={() => setReloadVersion(version => version + 1)} disabled={isLoading || isSaving}
+          aria-label="重新读取系统策略" title="重新读取系统策略"
+          className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50">
+          <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
+        </button>
       </div>
 
+      {isLoading && <div role="status" className="text-sm text-slate-500">正在读取系统策略...</div>}
+      {loadError && <div role="alert" className="text-sm text-rose-600">{loadError}</div>}
+      {!isLoading && !loadError && <>
       <form onSubmit={handleSaveConfig} className="space-y-6 text-xs sm:text-sm">
+        <fieldset disabled={!canUpdate || writesBlocked || isSaving} className="space-y-6 disabled:opacity-70">
         {/* Security & Access Policies */}
         <div className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-5">
           <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
@@ -112,30 +176,31 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({ onNaviga
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
             <div>
-              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+              <label htmlFor="idle-session-timeout" className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
                 无操作自动锁定会话时长 (分钟)
               </label>
-              <CustomSelect
+              <input
+                type="number"
+                id="idle-session-timeout"
+                required
+                min="1"
+                max="1440"
                 value={sessionTimeout}
-                onChange={val => setSessionTimeout(val)}
-                modalTitle="选择会话锁定超时"
-                options={[
-                  { value: '15', label: '15 分钟', description: '适合极高安全级别要求' },
-                  { value: '30', label: '30 分钟 (推荐)', description: '兼顾安全性与使用便利' },
-                  { value: '60', label: '60 分钟', description: '长任务处理模式' },
-                  { value: '120', label: '2 小时', description: '宽松会话模式' }
-                ]}
+                onChange={event => setSessionTimeout(event.target.value)}
+                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-slate-100 font-semibold focus:border-indigo-600 focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+              <label htmlFor="minimum-password-length" className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
                 强制强密码最小字符长度
               </label>
               <input
                 type="number"
-                min="6"
-                max="32"
+                id="minimum-password-length"
+                required
+                min="8"
+                max="128"
                 value={passwordMinLength}
                 onChange={e => setPasswordMinLength(e.target.value)}
                 className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-slate-100 font-semibold focus:border-indigo-600 focus:outline-none"
@@ -143,13 +208,15 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({ onNaviga
             </div>
 
             <div>
-              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+              <label htmlFor="api-requests-per-minute" className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
                 单 IP 每分钟 API 限流阈值 (QPM)
               </label>
               <input
                 type="number"
-                min="100"
-                max="10000"
+                id="api-requests-per-minute"
+                required
+                min="1"
+                max="1000000"
                 value={apiRateLimit}
                 onChange={e => setApiRateLimit(e.target.value)}
                 className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-slate-100 font-semibold focus:border-indigo-600 focus:outline-none"
@@ -157,13 +224,15 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({ onNaviga
             </div>
 
             <div>
-              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+              <label htmlFor="audit-retention-days" className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
                 审计操作日志保留周期 (天)
               </label>
               <input
                 type="number"
-                min="30"
-                max="365"
+                id="audit-retention-days"
+                required
+                min="1"
+                max="36500"
                 value={logRetentionDays}
                 onChange={e => setLogRetentionDays(e.target.value)}
                 className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-slate-100 font-semibold focus:border-indigo-600 focus:outline-none"
@@ -172,6 +241,16 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({ onNaviga
           </div>
 
           <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
+            <label className="flex items-center space-x-3 cursor-pointer">
+              <input type="checkbox" checked={auditLogPersistence} onChange={event => setAuditLogPersistence(event.target.checked)}
+                className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 w-4 h-4" />
+              <div>
+                <span className="font-bold text-slate-800 dark:text-slate-200">审计操作日志入库</span>
+                <p className="text-[11px] text-slate-400">
+                  关闭后仅停止新增记录入库，结构化日志、历史查询与过期清理不受影响。
+                </p>
+              </div>
+            </label>
             <label className="flex items-center space-x-3 cursor-pointer">
               <input
                 type="checkbox"
@@ -184,7 +263,7 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({ onNaviga
                   强制全员开启 2FA 双因子安全身份验证
                 </span>
                 <p className="text-[11px] text-slate-400">
-                  开启后，未配置 Passkey 或 TOTP 的用户登录时将被强制引导至安全绑定页。
+                  待接入双因子验证流程。
                 </p>
               </div>
             </label>
@@ -201,7 +280,7 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({ onNaviga
                   开启系统维护模式
                 </span>
                 <p className="text-[11px] text-slate-400">
-                  非管理员角色登录时将提示 503 维护卡片并暂时阻断写入请求。
+                  非内置管理员登录时提示维护卡片，并暂时阻断写入请求。
                 </p>
               </div>
             </label>
@@ -318,7 +397,7 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({ onNaviga
         </div>}
 
         {/* Database & Cluster Runtime Status */}
-        <div className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-4">
+        {import.meta.env.MODE === 'mock' && <div className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-4">
           <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
             <Server className="w-4 h-4 text-emerald-500" />
             <span>分布式容器节点与集群状态</span>
@@ -365,20 +444,23 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({ onNaviga
               </div>
             </div>
           </div>
-        </div>
+        </div>}
 
-        {hasPermission('system:config') && (
+        {canUpdate && (
           <div className="flex justify-end">
             <button
               type="submit"
+              disabled={isSaving || writesBlocked}
               className="inline-flex items-center space-x-2 px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs sm:text-sm shadow-md shadow-indigo-500/20 active:scale-95 transition-all"
             >
               <Save className="w-4 h-4" />
-              <span>保存更新策略</span>
+              <span>{isSaving ? '正在保存...' : '保存更新策略'}</span>
             </button>
           </div>
         )}
+        </fieldset>
       </form>
+      </>}
     </div>
   );
 };

@@ -1,13 +1,33 @@
-import type { ApiResponse, AuthAuditLogItem, AuthAuditLogQueryParameters, AuthIpBanInfo, AuthSecuritySettings, BanIpRequest, CreateRoleRequest, CreateUserRequest, LoginRequest, LoginResponse, PagedResponse, ResourceDto, RoleDto, UpdateProfileRequest, UpdateRoleRequest, UpdateUserAuthorizationRequest, UpdateUserRequest, UpdateUserStatusRequest, UserDto, UserQueryParameters } from './contracts';
+import type { ApiResponse, AuthAuditLogItem, AuthAuditLogQueryParameters, AuthIpBanInfo, AuthSecuritySettings, BanIpRequest, CreateRoleRequest, CreateUserRequest, LoginRequest, LoginResponse, PagedResponse, ResourceDto, RoleDto, SystemPolicySettings, UpdateProfileRequest, UpdateRoleRequest, UpdateUserAuthorizationRequest, UpdateUserRequest, UpdateUserStatusRequest, UserDto, UserQueryParameters } from './contracts';
+import { clearClientPolicy, isClientPolicy, saveClientPolicy } from './sessionPolicy';
 
 const accessTokenKey = 'sang_access_token';
 const isMockMode = import.meta.env.MODE === 'mock';
 let isSessionExpirationPending = false;
+let maintenanceActive = false;
 
 export const authSessionExpiredEvent = 'sang:auth-session-expired';
+export const systemMaintenanceEvent = 'sang:system-maintenance';
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly maintenanceMode: boolean;
+
+  constructor(message: string, status: number, maintenanceMode = false) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.maintenanceMode = maintenanceMode;
+  }
+}
 
 export const getAccessToken = () => localStorage.getItem(accessTokenKey);
-export const clearAccessToken = () => localStorage.removeItem(accessTokenKey);
+export const clearAccessToken = () => {
+  localStorage.removeItem(accessTokenKey);
+  clearClientPolicy();
+  sessionStorage.removeItem('sang_session_locked');
+  sessionStorage.removeItem('sang_last_activity');
+};
 
 interface ValidationError {
   field?: string;
@@ -16,18 +36,24 @@ interface ValidationError {
 
 interface ErrorResponse {
   msg?: string;
-  data?: ValidationError[];
+  data?: unknown;
 }
 
 const getErrorMessage = (response: ErrorResponse, status: number) => {
-  const validationErrors = response.data
-    ?.flatMap(item => item.err?.map(message => item.field ? `${item.field}: ${message}` : message) ?? []);
+  const validationErrors = Array.isArray(response.data)
+    ? (response.data as ValidationError[]).flatMap(item => Array.isArray(item.err)
+      ? item.err.map(message => item.field ? `${item.field}: ${message}` : message) : [])
+    : [];
 
   return validationErrors?.length ? validationErrors.join('\n') : response.msg || `请求失败（${status}）`;
 };
 
 const request = async <T>(path: string, init?: RequestInit, handleUnauthorized = true): Promise<ApiResponse<T>> => {
   const token = getAccessToken();
+  const method = init?.method?.toUpperCase() ?? 'GET';
+  if (maintenanceActive && token && path !== '/api/auth/login' && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    throw new ApiError('系统正在维护，请稍后再试', 503, true);
+  }
   const response = await fetch(path, {
     ...init,
     headers: {
@@ -45,7 +71,13 @@ const request = async <T>(path: string, init?: RequestInit, handleUnauthorized =
       window.setTimeout(() => window.dispatchEvent(new Event(authSessionExpiredEvent)), 0);
     }
     const error = await response.json().catch(() => ({})) as ErrorResponse;
-    throw new Error(getErrorMessage(error, response.status));
+    const maintenance = response.status === 503 && !!error.data && typeof error.data === 'object'
+      && 'maintenanceMode' in error.data && error.data.maintenanceMode === true;
+    if (maintenance && isCurrentSession) {
+      maintenanceActive = true;
+      window.dispatchEvent(new Event(systemMaintenanceEvent));
+    }
+    throw new ApiError(getErrorMessage(error, response.status), response.status, maintenance);
   }
 
   const result = await response.json() as ApiResponse<T>;
@@ -57,6 +89,18 @@ const request = async <T>(path: string, init?: RequestInit, handleUnauthorized =
 };
 
 export const api = {
+  async getSystemPolicySettings(): Promise<ApiResponse<SystemPolicySettings>> {
+    return isMockMode
+      ? (await import('./mockApi')).mockApi.getSystemPolicySettings()
+      : request<SystemPolicySettings>('/api/system-policy/settings');
+  },
+
+  async updateSystemPolicySettings(settings: SystemPolicySettings): Promise<ApiResponse<SystemPolicySettings>> {
+    return isMockMode
+      ? (await import('./mockApi')).mockApi.updateSystemPolicySettings(settings)
+      : request<SystemPolicySettings>('/api/system-policy/settings', { method: 'PUT', body: JSON.stringify(settings) });
+  },
+
   async login(requestBody: LoginRequest): Promise<ApiResponse<LoginResponse>> {
     const result = isMockMode
       ? (await import('./mockApi')).mockApi.login(requestBody)
@@ -65,9 +109,22 @@ export const api = {
           body: JSON.stringify(requestBody),
         }, false);
 
+    if (result.code !== 0) {
+      if (isMockMode && result.code === 503) {
+        maintenanceActive = true;
+        window.dispatchEvent(new Event(systemMaintenanceEvent));
+        throw new ApiError(result.msg, 503, true);
+      }
+      throw new Error(result.msg || '登录失败');
+    }
     if (result.code === 0) {
+      if (!isClientPolicy(result.data.clientPolicy)) {
+        throw new Error('登录响应缺少有效客户端策略，请更新服务后重新登录。');
+      }
       localStorage.setItem(accessTokenKey, result.data.token);
+      saveClientPolicy(result.data.user.id, result.data.clientPolicy);
       isSessionExpirationPending = false;
+      maintenanceActive = false;
     }
     return result;
   },

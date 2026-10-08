@@ -116,7 +116,7 @@ export const NAV_ITEMS: NavItem[] = [
         title: '核心系统策略',
         icon: 'Sliders',
         path: '/settings',
-        permission: 'system:view'
+        permission: 'system-policy.read'
       },
       {
         id: 'audit',

@@ -3,13 +3,19 @@ import type { User, PermissionCode, ActivityLog } from '../types';
 import { usePermissions } from './PermissionContext';
 import { useModal } from './ModalContext';
 import { MOCK_ACTIVITY_LOGS } from '$mock';
-import { api, authSessionExpiredEvent, clearAccessToken, getAccessToken } from '../api/client';
-import type { UserDto } from '../api/contracts';
+import { api, authSessionExpiredEvent, systemMaintenanceEvent, clearAccessToken, getAccessToken } from '../api/client';
+import type { ClientSystemPolicy, UserDto } from '../api/contracts';
+import { readClientPolicy } from '../api/sessionPolicy';
+import { useIdleSessionLock } from './useIdleSessionLock';
 import { DEFAULT_AVATAR } from '../utils';
 
 interface AuthContextType {
   currentUser: User | null;
   isAuthenticated: boolean;
+  clientPolicy: ClientSystemPolicy | null;
+  isLocked: boolean;
+  maintenanceMode: boolean;
+  loginError: string;
   login: (username: string, password: string) => Promise<boolean>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   logout: () => void;
@@ -28,6 +34,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [currentPermissions, setCurrentPermissions] = useState<string[]>([]);
+  const [clientPolicy, setClientPolicy] = useState<ClientSystemPolicy | null>(null);
+  const [maintenanceMode, setMaintenanceMode] = useState(false);
+  const [loginError, setLoginError] = useState('');
+  const { isLocked, resetLock } = useIdleSessionLock(currentUser?.id, clientPolicy?.idleSessionTimeoutMinutes);
 
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>(() => {
     const saved = localStorage.getItem('sang_logs');
@@ -45,6 +55,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const handleSessionExpired = () => {
       setCurrentUser(null);
       setCurrentPermissions([]);
+      setClientPolicy(null);
       showAlert({
         title: '会话已失效',
         message: '登录会话已过期，请重新登录。',
@@ -56,6 +67,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     window.addEventListener(authSessionExpiredEvent, handleSessionExpired);
     return () => window.removeEventListener(authSessionExpiredEvent, handleSessionExpired);
   }, [showAlert]);
+
+  useEffect(() => {
+    const handleMaintenance = () => setMaintenanceMode(true);
+    window.addEventListener(systemMaintenanceEvent, handleMaintenance);
+    return () => window.removeEventListener(systemMaintenanceEvent, handleMaintenance);
+  }, []);
 
   const applyCurrentUser = (user: UserDto) => {
     const userRoles = Array.isArray(user.roles) ? user.roles : [];
@@ -109,10 +126,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   useEffect(() => {
-    if (!getAccessToken()) return;
+    const token = getAccessToken();
+    if (!token) return;
     void api.getProfile()
-      .then(response => applyCurrentUser(response.data))
-      .catch(() => clearAccessToken());
+      .then(response => {
+        if (getAccessToken() !== token) return;
+        const policy = readClientPolicy(response.data.id);
+        if (!policy) throw new Error('请重新登录以获取客户端策略。');
+        setClientPolicy(policy);
+        applyCurrentUser(response.data);
+      })
+      .catch(error => {
+        if (getAccessToken() !== token) return;
+        clearAccessToken();
+        setLoginError(error instanceof Error ? error.message : '请重新登录');
+      });
   }, []);
 
   useEffect(() => {
@@ -122,11 +150,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const isAuthenticated = !!currentUser && currentUser.status === 'active';
 
   const login = async (accountInput: string, password: string): Promise<boolean> => {
+    setLoginError('');
     try {
       const result = await api.login({ userName: accountInput.trim(), password });
+      setClientPolicy(result.data.clientPolicy);
+      resetLock();
+      setMaintenanceMode(false);
       applyCurrentUser(result.data.user);
       return true;
-    } catch {
+    } catch (error) {
+      setLoginError(error instanceof Error ? error.message : '登录失败');
       return false;
     }
   };
@@ -138,6 +171,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     clearAccessToken();
     setCurrentUser(null);
     setCurrentPermissions([]);
+    setClientPolicy(null);
+    resetLock();
+    setLoginError('');
   };
 
   const changePassword = async (currentPassword: string, newPassword: string) => {
@@ -147,6 +183,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     clearAccessToken();
     setCurrentUser(null);
     setCurrentPermissions([]);
+    setClientPolicy(null);
     showAlert({
       title: '密码修改成功',
       message: '登录凭据已更新，请使用新密码重新登录。',
@@ -208,6 +245,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         currentUser,
         isAuthenticated,
+        clientPolicy,
+        isLocked,
+        maintenanceMode,
+        loginError,
         login,
         changePassword,
         logout,

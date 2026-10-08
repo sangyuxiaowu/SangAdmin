@@ -21,7 +21,7 @@ import { TwoFactorAuthSection } from '../components/business/security/TwoFactorA
 import { DEFAULT_AVATAR } from '../utils';
 
 export const ProfileView: React.FC = () => {
-  const { currentUser, updateProfile, changePassword } = useAuth();
+  const { currentUser, updateProfile, changePassword, clientPolicy } = useAuth();
   const { mode, setMode } = useTheme();
   const { showAlert } = useModal();
 
@@ -100,8 +100,8 @@ export const ProfileView: React.FC = () => {
       });
       return;
     }
-    if (passwords.newPass.length < 12) {
-      showAlert({ title: '密码不符合要求', message: '新密码至少需要 12 个字符。', type: 'warning' });
+    if (passwords.newPass.length < (clientPolicy?.minimumPasswordLength ?? 12)) {
+      showAlert({ title: '密码不符合要求', message: `新密码至少需要 ${clientPolicy?.minimumPasswordLength ?? 12} 个字符。`, type: 'warning' });
       return;
     }
     try {
@@ -317,6 +317,7 @@ export const ProfileView: React.FC = () => {
                   type="password"
                   required
                   value={passwords.newPass}
+                  minLength={clientPolicy?.minimumPasswordLength ?? 12}
                   onChange={e => setPasswords({ ...passwords, newPass: e.target.value })}
                   className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-800 dark:text-slate-200"
                 />

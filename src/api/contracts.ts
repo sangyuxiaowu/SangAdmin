@@ -44,10 +44,24 @@ export interface LoginRequest {
   password: string;
 }
 
+export interface ClientSystemPolicy {
+  idleSessionTimeoutMinutes: number;
+  minimumPasswordLength: number;
+}
+
+export interface SystemPolicySettings extends ClientSystemPolicy {
+  apiRequestsPerMinute: number;
+  auditLogPersistenceEnabled: boolean;
+  auditLogRetentionDays: number;
+  requireTwoFactorAuthentication: boolean;
+  maintenanceMode: boolean;
+}
+
 export interface LoginResponse {
   token: string;
   expiration: string;
   user: UserDto;
+  clientPolicy: ClientSystemPolicy;
 }
 
 export interface UserRoleDto {

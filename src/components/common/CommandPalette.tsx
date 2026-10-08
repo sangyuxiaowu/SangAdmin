@@ -116,11 +116,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
     },
     {
       id: 'nav-settings',
-      title: '核心系统策略 (会话超时 / 密码复杂度 / 集群状态)',
+      title: '核心系统策略 (会话锁定 / 密码长度 / 审计 / 维护)',
       category: '页面导航',
       path: '/settings',
       icon: Sliders,
-      permission: 'system:view'
+      permission: 'system-policy.read'
     },
     {
       id: 'nav-step-form',

@@ -14,9 +14,10 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { MaintenanceNotice } from '../components/common/MaintenanceNotice';
 
 export const LoginPage: React.FC = () => {
-  const { login } = useAuth();
+  const { login, loginError, maintenanceMode } = useAuth();
   const { toggleTheme, effectiveTheme } = useTheme();
   const isMockMode = import.meta.env.MODE === 'mock';
 
@@ -34,7 +35,7 @@ export const LoginPage: React.FC = () => {
     const success = await login(username, password);
     setLoading(false);
     if (!success) {
-      setError('账号或密码不正确（或者账号处于封禁冻结状态）');
+      setError('登录未成功');
     }
   };
 
@@ -104,10 +105,11 @@ export const LoginPage: React.FC = () => {
 
         {/* Login Form */}
         <form onSubmit={handleSubmit} className="space-y-4">
-          {error && (
+          {maintenanceMode && <MaintenanceNotice />}
+          {(error || loginError) && !maintenanceMode && (
             <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-300 text-xs flex items-center space-x-2 animate-shake">
               <AlertCircle className="w-4 h-4 shrink-0 text-rose-500 dark:text-rose-400" />
-              <span>{error}</span>
+              <span>{loginError || error}</span>
             </div>
           )}
 

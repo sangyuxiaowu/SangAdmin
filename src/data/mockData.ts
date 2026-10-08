@@ -152,6 +152,18 @@ export const ALL_PERMISSIONS: PermissionNode[] = [
     category: '系统配置'
   },
   {
+    code: 'system-policy.read',
+    name: '查看系统策略',
+    description: '允许查看完整核心系统策略',
+    category: '系统配置'
+  },
+  {
+    code: 'system-policy.update',
+    name: '更新系统策略',
+    description: '允许修改核心系统策略和维护状态',
+    category: '系统配置'
+  },
+  {
     code: 'auth-audit:read',
     name: '查看认证审计日志',
     description: '允许检索认证服务操作痕迹',
@@ -187,7 +199,7 @@ export const DEFAULT_ROLES: Role[] = [
       'roles.read',
       'auth-security.read', 'auth-security.update', 'auth-security.ban',
       'auth-security.unban', 'auth-security.clear',
-      'system:view', 'system:config', 'auth-audit:read'
+      'system:view', 'system:config', 'system-policy.read', 'system-policy.update', 'auth-audit:read'
     ]
   },
   {

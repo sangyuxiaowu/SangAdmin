@@ -12,6 +12,7 @@ import type {
   PagedResponse,
   ResourceDto,
   RoleDto,
+  SystemPolicySettings,
   UpdateProfileRequest,
   UpdateRoleRequest,
   UpdateUserAuthorizationRequest,
@@ -124,6 +125,15 @@ let authSecuritySettings: AuthSecuritySettings = {
   enableAccountLockout: false,
 };
 let authIpBans: AuthIpBanInfo[] = [];
+let systemPolicy: SystemPolicySettings = {
+  idleSessionTimeoutMinutes: 15,
+  minimumPasswordLength: 12,
+  apiRequestsPerMinute: 1000,
+  auditLogPersistenceEnabled: true,
+  auditLogRetentionDays: 90,
+  requireTwoFactorAuthentication: false,
+  maintenanceMode: false,
+};
 const authAuditLogs: AuthAuditLogItem[] = [
   { id: 1, serviceName: 'auth-service', action: 'auth.login.success', resourceType: 'account', resourceId: 'usr-1', outcome: 'success', actorUserId: 'usr-1', actorUserName: '周明远', clientIp: '192.168.1.18', correlationId: 'demo-login-001', traceId: '9f6b6a8e1c924e2eb8d49f1455b31d01', summary: '登录成功', occurredAtUtc: '2026-09-10T08:30:00.000Z' },
   { id: 2, serviceName: 'auth-service', action: 'users.authorization.update', resourceType: 'user', resourceId: 'usr-3', outcome: 'success', actorUserId: 'usr-1', actorUserName: '周明远', clientIp: '192.168.1.18', correlationId: 'demo-admin-002', traceId: '2c49af493fa14809954354e32d7ac8bb', summary: '更新用户角色和直接权限', occurredAtUtc: '2026-09-10T08:10:00.000Z' },
@@ -137,10 +147,23 @@ const authAuditLogs: AuthAuditLogItem[] = [
 ];
 
 export const mockApi = {
+  getSystemPolicySettings(): ApiResponse<SystemPolicySettings> {
+    return success({ ...systemPolicy });
+  },
+
+  updateSystemPolicySettings(settings: SystemPolicySettings): ApiResponse<SystemPolicySettings> {
+    systemPolicy = { ...settings };
+    return success({ ...systemPolicy });
+  },
+
   login(request: LoginRequest): ApiResponse<LoginResponse> {
     const user = users.find(item => item.userName === request.userName);
     if (!user || !request.password) {
       return failure('用户名或密码错误');
+    }
+
+    if (systemPolicy.maintenanceMode && !user.isAdministrator) {
+      return { ...failure<LoginResponse>('系统正在维护，请稍后再试'), code: 503 };
     }
 
     currentUser = user;
@@ -149,6 +172,10 @@ export const mockApi = {
       token: `mock-token-${user.id}`,
       expiration: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
       user,
+      clientPolicy: {
+        idleSessionTimeoutMinutes: systemPolicy.idleSessionTimeoutMinutes,
+        minimumPasswordLength: systemPolicy.minimumPasswordLength,
+      },
     });
   },
 

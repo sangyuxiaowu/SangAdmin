@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import { beforeEach, test } from 'node:test';
+import { clearClientPolicy, isClientPolicy, readClientPolicy, saveClientPolicy } from '../src/api/sessionPolicy.ts';
+
+const values = new Map<string, string>();
+Object.defineProperty(globalThis, 'localStorage', {
+  configurable: true,
+  value: {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+    removeItem: (key: string) => values.delete(key),
+  },
+});
+beforeEach(() => values.clear());
+
+test('client policy accepts only supported integer ranges', () => {
+  assert.equal(isClientPolicy({ idleSessionTimeoutMinutes: 1, minimumPasswordLength: 8 }), true);
+  assert.equal(isClientPolicy({ idleSessionTimeoutMinutes: 1440, minimumPasswordLength: 128 }), true);
+  for (const invalid of [null, {}, { idleSessionTimeoutMinutes: 0, minimumPasswordLength: 12 },
+    { idleSessionTimeoutMinutes: 1441, minimumPasswordLength: 12 },
+    { idleSessionTimeoutMinutes: 1.5, minimumPasswordLength: 12 },
+    { idleSessionTimeoutMinutes: 15, minimumPasswordLength: 7 },
+    { idleSessionTimeoutMinutes: 15, minimumPasswordLength: 129 },
+    { idleSessionTimeoutMinutes: '15', minimumPasswordLength: 12 }]) {
+    assert.equal(isClientPolicy(invalid), false);
+  }
+});
+
+test('cache stores only the two client fields and preserves a snapshot', () => {
+  const policy = { idleSessionTimeoutMinutes: 30, minimumPasswordLength: 20, auditLogRetentionDays: 90 };
+  saveClientPolicy('user-one', policy);
+  policy.minimumPasswordLength = 24;
+  assert.deepEqual(readClientPolicy('user-one'), { idleSessionTimeoutMinutes: 30, minimumPasswordLength: 20 });
+});
+
+test('another user cannot restore a previous user policy', () => {
+  saveClientPolicy('user-one', { idleSessionTimeoutMinutes: 30, minimumPasswordLength: 20 });
+  assert.equal(readClientPolicy('user-two'), null);
+});
+
+test('invalid or malformed cached policies require a new login', () => {
+  values.set('sang_client_policy', '{invalid json');
+  assert.equal(readClientPolicy('user-one'), null);
+  values.set('sang_client_policy', JSON.stringify({ userId: 'user-one', policy: { idleSessionTimeoutMinutes: 0, minimumPasswordLength: 20 } }));
+  assert.equal(readClientPolicy('user-one'), null);
+});
+
+test('session cleanup removes the cached policy', () => {
+  saveClientPolicy('user-one', { idleSessionTimeoutMinutes: 30, minimumPasswordLength: 20 });
+  clearClientPolicy();
+  assert.equal(readClientPolicy('user-one'), null);
+});

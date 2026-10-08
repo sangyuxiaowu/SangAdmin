@@ -43,9 +43,9 @@ interface UserManagementViewProps {
   onNavigate: (path: string) => void;
 }
 
-const generatePassword = () => {
+const generatePassword = (minimumLength: number) => {
   const characters = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*';
-  const values = new Uint32Array(24);
+  const values = new Uint32Array(Math.max(24, minimumLength));
   crypto.getRandomValues(values);
   return Array.from(values, value => characters[value % characters.length]).join('');
 };
@@ -81,7 +81,8 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
     isAllUsersLoaded,
     totalUserCount
   } = usePermissions();
-  const { currentUser, hasPermission, addActivityLog } = useAuth();
+  const { currentUser, hasPermission, addActivityLog, clientPolicy } = useAuth();
+  const minimumPasswordLength = clientPolicy?.minimumPasswordLength ?? 12;
   const { showAlert, showConfirm } = useModal();
 
   const [featureConfig, setFeatureConfig] = useState(getFeatureConfig());
@@ -884,7 +885,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
                   <span>初始密码 *</span>
                   <button
                     type="button"
-                    onClick={() => setFormData({ ...formData, password: generatePassword() })}
+                    onClick={() => setFormData({ ...formData, password: generatePassword(minimumPasswordLength) })}
                     className="inline-flex items-center gap-1 text-indigo-600 hover:text-indigo-500 dark:text-indigo-400"
                     title="生成随机密码"
                   >
@@ -895,10 +896,10 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
                 <input
                   type="text"
                   required
-                  minLength={12}
+                  minLength={minimumPasswordLength}
                   value={formData.password}
                   onChange={e => setFormData({ ...formData, password: e.target.value })}
-                  placeholder="至少 12 个字符"
+                  placeholder={`至少 ${minimumPasswordLength} 个字符`}
                   className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-800 dark:text-slate-200"
                 />
               </div>
@@ -1192,7 +1193,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
                 return;
               }
               setResetPasswordError('');
-              const password = generatePassword();
+              const password = generatePassword(minimumPasswordLength);
               try {
                 await resetUserPassword(resetPassUser.id, password, currentPassword);
               } catch (error) {
