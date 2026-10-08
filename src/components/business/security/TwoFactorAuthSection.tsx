@@ -23,6 +23,7 @@ import {
   ChevronUp,
   X
 } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import { useAuth } from '../../../context/AuthContext';
 import { useModal } from '../../../context/ModalContext';
 
@@ -36,66 +37,10 @@ export interface PasskeyItem {
   lastUsed: string;
 }
 
-// Generate crisp SVG QR Code matrix for TOTP
 const TotpQrCodeSvg: React.FC<{ value: string; size?: number }> = ({ value, size = 180 }) => {
-  const matrixSize = 25;
-  const cells: boolean[][] = [];
-
-  let hash = 0;
-  for (let i = 0; i < value.length; i++) {
-    hash = (hash << 5) - hash + value.charCodeAt(i);
-    hash |= 0;
-  }
-
-  for (let r = 0; r < matrixSize; r++) {
-    cells[r] = [];
-    for (let c = 0; c < matrixSize; c++) {
-      const isTopLeft = r < 7 && c < 7;
-      const isTopRight = r < 7 && c >= matrixSize - 7;
-      const isBottomLeft = r >= matrixSize - 7 && c < 7;
-
-      if (isTopLeft || isTopRight || isBottomLeft) {
-        const localR = isBottomLeft ? r - (matrixSize - 7) : r;
-        const localC = isTopRight ? c - (matrixSize - 7) : c;
-        const isBorder = localR === 0 || localR === 6 || localC === 0 || localC === 6;
-        const isCenter = localR >= 2 && localR <= 4 && localC >= 2 && localC <= 4;
-        cells[r][c] = isBorder || isCenter;
-      } else if (r === 6 || c === 6) {
-        cells[r][c] = (r + c) % 2 === 0;
-      } else {
-        const seed = Math.abs(Math.sin(hash + r * 31 + c * 17) * 10000);
-        cells[r][c] = seed % 2 > 0.85;
-      }
-    }
-  }
-
-  const cellSize = size / matrixSize;
-
   return (
-    <div className="relative inline-block p-3 bg-white rounded-2xl border border-slate-200/80 dark:border-slate-700 shadow-md">
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="rounded-lg">
-        <rect width={size} height={size} fill="#ffffff" />
-        {cells.map((row, r) =>
-          row.map((filled, c) =>
-            filled ? (
-              <rect
-                key={`${r}-${c}`}
-                x={c * cellSize}
-                y={r * cellSize}
-                width={cellSize - 0.3}
-                height={cellSize - 0.3}
-                rx={cellSize > 5 ? 1 : 0.5}
-                fill="#0f172a"
-              />
-            ) : null
-          )
-        )}
-      </svg>
-      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-        <div className="w-9 h-9 bg-white dark:bg-slate-900 border-2 border-indigo-600 rounded-xl shadow-md flex items-center justify-center">
-          <Shield className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-        </div>
-      </div>
+    <div className="inline-block p-3 bg-white rounded-2xl border border-slate-200/80 dark:border-slate-700 shadow-md">
+      <QRCodeSVG value={value} size={size} level="H" marginSize={4} title="TOTP 绑定二维码" />
     </div>
   );
 };
@@ -322,7 +267,9 @@ export const TwoFactorAuthSection: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
-  const otpauthUrl = `otpauth://totp/SangAdmin:${currentUser?.email || 'admin@sang.cool'}?secret=${totpSecret}&issuer=SangAdmin`;
+  const issuer = 'SangAdmin';
+  const account = currentUser?.email || 'admin@sang.cool';
+  const otpauthUrl = `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(account)}?${new URLSearchParams({ secret: totpSecret, issuer })}`;
 
   return (
     <div className="space-y-8 animate-fade-in">
