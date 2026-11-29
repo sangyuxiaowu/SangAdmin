@@ -2,13 +2,14 @@ import type {
   ApiResponse, AuthAuditLogItem, AuthAuditLogQueryParameters, AuthIpBanInfo, AuthSecuritySettings,
   BanIpRequest, CompletePasskeyAssertion, CompletePasskeyRegistration, CreateRoleRequest, CreateUserRequest,
   LoginRequest, LoginResponse, PagedResponse, PasskeyAssertionOptions, PasskeyItem, PasskeyRegistrationOptions,
-  ResourceDto, RoleDto, SystemPolicySettings, TwoFactorSetup, TwoFactorSetupCompletion, TwoFactorStatus,
-  TwoFactorVerification, UpdateProfileRequest, UpdateRoleRequest, UpdateUserAuthorizationRequest,
+  PasskeyRegistrationResult, RecoveryLoginResult, ResourceDto, RoleDto, SystemPolicySettings, TwoFactorSetup,
+  TwoFactorSetupCompletion, TwoFactorStatus, TwoFactorVerification, UpdateProfileRequest, UpdateRoleRequest, UpdateUserAuthorizationRequest,
   UpdateUserRequest, UpdateUserStatusRequest, UserDto, UserQueryParameters,
 } from './contracts';
 import { clearClientPolicy, isClientPolicy, saveClientPolicy } from './sessionPolicy';
 
 const accessTokenKey = 'sang_access_token';
+const recoveryGrantKey = 'sang_recovery_grant';
 const isMockMode = import.meta.env.MODE === 'mock';
 let isSessionExpirationPending = false;
 let maintenanceActive = false;
@@ -42,9 +43,26 @@ export class ApiError extends Error {
 export const getAccessToken = () => localStorage.getItem(accessTokenKey);
 export const clearAccessToken = () => {
   localStorage.removeItem(accessTokenKey);
+  sessionStorage.removeItem(recoveryGrantKey);
   clearClientPolicy();
   sessionStorage.removeItem('sang_session_locked');
   sessionStorage.removeItem('sang_last_activity');
+};
+
+const getRecoveryToken = () => {
+  const saved = sessionStorage.getItem(recoveryGrantKey);
+  if (!saved) return null;
+  try {
+    const grant = JSON.parse(saved) as { token: string; validUntilUtc: string };
+    if (Date.parse(grant.validUntilUtc) <= Date.now()) {
+      sessionStorage.removeItem(recoveryGrantKey);
+      return null;
+    }
+    return grant.token;
+  } catch {
+    sessionStorage.removeItem(recoveryGrantKey);
+    return null;
+  }
 };
 
 interface ValidationError {
@@ -69,7 +87,11 @@ const getErrorMessage = (response: ErrorResponse, status: number) => {
 const request = async <T>(path: string, init?: RequestInit, handleUnauthorized = true): Promise<ApiResponse<T>> => {
   const token = getAccessToken();
   const method = init?.method?.toUpperCase() ?? 'GET';
-  const isLoginFlow = path === '/api/auth/login' || path.startsWith('/api/auth/passkeys/assertion/');
+  const isLoginFlow = path === '/api/auth/login' || path === '/api/auth/recovery' || path.startsWith('/api/auth/passkeys/assertion/');
+  const isSecurityManagement = path === '/api/auth/two-factor' || path === '/api/auth/two-factor/disable' ||
+    path === '/api/auth/recovery-codes' || path.startsWith('/api/auth/two-factor/setup') ||
+    path.startsWith('/api/auth/passkeys/registration/') || (method === 'DELETE' && path.startsWith('/api/auth/passkeys/'));
+  const recoveryToken = isSecurityManagement ? getRecoveryToken() : null;
   if (maintenanceActive && token && !isLoginFlow && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
     throw new ApiError('系统正在维护，请稍后再试', 503, true);
   }
@@ -78,6 +100,7 @@ const request = async <T>(path: string, init?: RequestInit, handleUnauthorized =
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(recoveryToken ? { 'X-Recovery-Token': recoveryToken } : {}),
       ...init?.headers,
     },
   });
@@ -152,6 +175,21 @@ export const api = {
     return result;
   },
 
+  async recoverAccount(challengeToken: string, recoveryCode: string): Promise<ApiResponse<RecoveryLoginResult>> {
+    const result = isMockMode
+      ? (await import('./mockApi')).mockApi.recoverAccount(challengeToken, recoveryCode)
+      : await request<RecoveryLoginResult>('/api/auth/recovery', {
+          method: 'POST', body: JSON.stringify({ challengeToken, recoveryCode }),
+        }, false);
+    if (result.code !== 0) throw new Error(result.msg || '恢复验证失败');
+    acceptLoginResponse(result.data.login);
+    sessionStorage.setItem(recoveryGrantKey, JSON.stringify({
+      token: result.data.recoveryToken,
+      validUntilUtc: result.data.validUntilUtc,
+    }));
+    return result;
+  },
+
   async beginRequiredTwoFactorSetup(challengeToken: string): Promise<ApiResponse<TwoFactorSetup>> {
     return isMockMode
       ? (await import('./mockApi')).mockApi.beginRequiredTwoFactorSetup(challengeToken)
@@ -190,10 +228,10 @@ export const api = {
         });
   },
 
-  async verifyTwoFactor(code: string): Promise<ApiResponse<TwoFactorVerification>> {
+  async verifySecurityWithTotp(code: string): Promise<ApiResponse<TwoFactorVerification>> {
     return isMockMode
       ? (await import('./mockApi')).mockApi.verifyTwoFactor(code)
-      : request<TwoFactorVerification>('/api/auth/two-factor/verify', {
+      : request<TwoFactorVerification>('/api/auth/security-verification/totp', {
           method: 'POST', body: JSON.stringify({ code }),
         });
   },
@@ -207,7 +245,7 @@ export const api = {
   async regenerateTwoFactorRecoveryCodes(): Promise<ApiResponse<TwoFactorSetupCompletion>> {
     return isMockMode
       ? (await import('./mockApi')).mockApi.regenerateTwoFactorRecoveryCodes()
-      : request<TwoFactorSetupCompletion>('/api/auth/two-factor/recovery-codes', { method: 'POST', body: JSON.stringify({}) });
+      : request<TwoFactorSetupCompletion>('/api/auth/recovery-codes', { method: 'POST', body: JSON.stringify({}) });
   },
 
   async getPasskeys(): Promise<ApiResponse<PasskeyItem[]>> {
@@ -224,10 +262,10 @@ export const api = {
         });
   },
 
-  async completePasskeyRegistration(requestBody: CompletePasskeyRegistration): Promise<ApiResponse<PasskeyItem>> {
+  async completePasskeyRegistration(requestBody: CompletePasskeyRegistration): Promise<ApiResponse<PasskeyRegistrationResult>> {
     return isMockMode
       ? (await import('./mockApi')).mockApi.completePasskeyRegistration(requestBody)
-      : request<PasskeyItem>('/api/auth/passkeys/registration/complete', {
+      : request<PasskeyRegistrationResult>('/api/auth/passkeys/registration/complete', {
           method: 'POST', body: JSON.stringify(requestBody),
         });
   },
@@ -242,6 +280,22 @@ export const api = {
     return isMockMode
       ? (await import('./mockApi')).mockApi.deletePasskey(id)
       : request<object>(`/api/auth/passkeys/${id}`, { method: 'DELETE' });
+  },
+
+  async createPasskeyManagementOptions(): Promise<ApiResponse<PasskeyAssertionOptions>> {
+    return isMockMode
+      ? (await import('./mockApi')).mockApi.createPasskeyManagementOptions()
+      : request<PasskeyAssertionOptions>('/api/auth/passkeys/management/options', {
+          method: 'POST', body: JSON.stringify({}),
+        });
+  },
+
+  async completePasskeyManagement(challengeToken: string, response: import('@simplewebauthn/browser').AuthenticationResponseJSON): Promise<ApiResponse<TwoFactorVerification>> {
+    return isMockMode
+      ? (await import('./mockApi')).mockApi.completePasskeyManagement(challengeToken, response)
+      : request<TwoFactorVerification>('/api/auth/passkeys/management/complete', {
+          method: 'POST', body: JSON.stringify({ challengeToken, response }),
+        });
   },
 
   async createPasskeyAssertionOptions(loginChallengeToken?: string): Promise<ApiResponse<PasskeyAssertionOptions>> {

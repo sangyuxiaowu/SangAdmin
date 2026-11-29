@@ -94,6 +94,11 @@ export interface PasskeyRegistrationOptions {
   options: PublicKeyCredentialCreationOptionsJSON;
 }
 
+export interface PasskeyRegistrationResult {
+  credential: PasskeyItem;
+  recoveryCodes: string[];
+}
+
 export interface PasskeyAssertionOptions {
   challengeToken: string;
   options: PublicKeyCredentialRequestOptionsJSON;
@@ -111,13 +116,24 @@ export interface CompletePasskeyAssertion {
   response: AuthenticationResponseJSON;
 }
 
+export type SecurityVerificationMethod = 'totp' | 'passkey' | 'recovery';
+
 export interface TwoFactorStatus {
   enabled: boolean;
   recoveryCodesRemaining: number;
   verifiedUntilUtc: string | null;
+  verificationMethod: SecurityVerificationMethod | null;
+  hasPasskeys: boolean;
 }
 
 export interface TwoFactorVerification {
+  validUntilUtc: string;
+  method: 'totp' | 'passkey';
+}
+
+export interface RecoveryLoginResult {
+  login: LoginResponse;
+  recoveryToken: string;
   validUntilUtc: string;
 }
 

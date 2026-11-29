@@ -21,6 +21,7 @@ interface AuthContextType {
   login: (username: string, password: string) => Promise<boolean>;
   completeTwoFactorLogin: (code: string) => Promise<boolean>;
   completePasskeyLogin: (challengeToken: string, response: AuthenticationResponseJSON) => Promise<boolean>;
+  completeRecoveryLogin: (recoveryCode: string) => Promise<boolean>;
   cancelTwoFactorChallenge: () => void;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   logout: () => void;
@@ -220,6 +221,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const completeRecoveryLogin = async (recoveryCode: string): Promise<boolean> => {
+    if (!twoFactorChallenge || twoFactorChallenge.setupRequired) return false;
+    setLoginError('');
+    try {
+      const result = await api.recoverAccount(twoFactorChallenge.token, recoveryCode);
+      acceptAuthenticatedLogin(result.data.login);
+      return true;
+    } catch (error) {
+      setLoginError(error instanceof Error ? error.message : '恢复验证失败');
+      return false;
+    }
+  };
+
   const cancelTwoFactorChallenge = () => {
     setTwoFactorChallenge(null);
     setLoginError('');
@@ -315,6 +329,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         login,
         completeTwoFactorLogin,
         completePasskeyLogin,
+        completeRecoveryLogin,
         cancelTwoFactorChallenge,
         changePassword,
         logout,

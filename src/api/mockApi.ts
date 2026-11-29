@@ -15,6 +15,8 @@ import type {
   PasskeyAssertionOptions,
   PasskeyItem,
   PasskeyRegistrationOptions,
+  PasskeyRegistrationResult,
+  RecoveryLoginResult,
   ResourceDto,
   RoleDto,
   SystemPolicySettings,
@@ -137,6 +139,8 @@ let authIpBans: AuthIpBanInfo[] = [];
 let mockTwoFactorEnabled = false;
 let mockRecoveryCodes: string[] = [];
 let mockTwoFactorVerifiedUntil: string | null = null;
+let mockVerificationMethod: 'totp' | 'passkey' | 'recovery' | null = null;
+const hasMockSecurityProof = () => Boolean(mockTwoFactorVerifiedUntil && Date.parse(mockTwoFactorVerifiedUntil) > Date.now());
 const mockAuthenticatorKey = 'JBSWY3DPEHPK3PXP';
 const mockTwoFactorChallenge = 'mock-two-factor-challenge';
 let mockPasskeys: PasskeyItem[] = [];
@@ -225,9 +229,8 @@ export const mockApi = {
   },
 
   loginTwoFactor(challengeToken: string, code: string): ApiResponse<LoginResponse> {
-    if (challengeToken !== mockTwoFactorChallenge || !code.trim()) return failure('动态验证码或恢复码无效');
+    if (challengeToken !== mockTwoFactorChallenge || !mockTwoFactorEnabled || !/^\d{6}$/.test(code)) return failure('动态验证码无效');
     const user = currentUser ?? users[0];
-    if (mockRecoveryCodes.includes(code)) mockRecoveryCodes = mockRecoveryCodes.filter(item => item !== code);
     return success({
       token: `mock-token-${user.id}`,
       expiration: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
@@ -236,6 +239,31 @@ export const mockApi = {
         idleSessionTimeoutMinutes: systemPolicy.idleSessionTimeoutMinutes,
         minimumPasswordLength: systemPolicy.minimumPasswordLength,
       },
+    });
+  },
+
+  recoverAccount(challengeToken: string, recoveryCode: string): ApiResponse<RecoveryLoginResult> {
+    if (challengeToken !== mockTwoFactorChallenge || !mockRecoveryCodes.includes(recoveryCode)) {
+      return failure('恢复码无效');
+    }
+    mockRecoveryCodes = mockRecoveryCodes.filter(code => code !== recoveryCode);
+    const user = currentUser ?? users[0];
+    currentUser = user;
+    const validUntilUtc = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+    mockTwoFactorVerifiedUntil = validUntilUtc;
+    mockVerificationMethod = 'recovery';
+    return success({
+      login: {
+        token: `mock-token-${user.id}`,
+        expiration: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
+        user,
+        clientPolicy: {
+          idleSessionTimeoutMinutes: systemPolicy.idleSessionTimeoutMinutes,
+          minimumPasswordLength: systemPolicy.minimumPasswordLength,
+        },
+      },
+      recoveryToken: 'mock-recovery-grant',
+      validUntilUtc,
     });
   },
 
@@ -251,12 +279,13 @@ export const mockApi = {
   },
 
   getTwoFactorStatus(): ApiResponse<TwoFactorStatus> {
+    const verified = hasMockSecurityProof();
     return success({
       enabled: mockTwoFactorEnabled,
       recoveryCodesRemaining: mockRecoveryCodes.length,
-      verifiedUntilUtc: mockTwoFactorVerifiedUntil && Date.parse(mockTwoFactorVerifiedUntil) > Date.now()
-        ? mockTwoFactorVerifiedUntil
-        : null,
+      verifiedUntilUtc: verified ? mockTwoFactorVerifiedUntil : null,
+      verificationMethod: verified ? mockVerificationMethod : null,
+      hasPasskeys: mockPasskeys.length > 0,
     });
   },
 
@@ -268,7 +297,8 @@ export const mockApi = {
   verifyTwoFactor(code: string): ApiResponse<TwoFactorVerification> {
     if (!mockTwoFactorEnabled || !/^\d{6}$/.test(code)) return failure('动态验证码无效');
     mockTwoFactorVerifiedUntil = new Date(Date.now() + 5 * 60 * 1000).toISOString();
-    return success({ validUntilUtc: mockTwoFactorVerifiedUntil });
+    mockVerificationMethod = 'totp';
+    return success({ validUntilUtc: mockTwoFactorVerifiedUntil, method: 'totp' });
   },
 
   completeTwoFactorSetup(_code: string): ApiResponse<TwoFactorSetupCompletion> {
@@ -278,18 +308,20 @@ export const mockApi = {
   },
 
   disableTwoFactor(): ApiResponse<object> {
-    if (!mockTwoFactorVerifiedUntil || Date.parse(mockTwoFactorVerifiedUntil) <= Date.now()) {
-      return failure('请先验证动态验证码；验证通过后 5 分钟内可执行此操作');
+    if (!hasMockSecurityProof()) {
+      return failure('请先完成安全验证；验证通过后 5 分钟内可执行此操作');
     }
     mockTwoFactorEnabled = false;
-    mockRecoveryCodes = [];
-    mockTwoFactorVerifiedUntil = null;
+    if (mockVerificationMethod === 'totp') {
+      mockTwoFactorVerifiedUntil = null;
+      mockVerificationMethod = null;
+    }
     return success({});
   },
 
   regenerateTwoFactorRecoveryCodes(): ApiResponse<TwoFactorSetupCompletion> {
-    if (!mockTwoFactorVerifiedUntil || Date.parse(mockTwoFactorVerifiedUntil) <= Date.now()) {
-      return failure('请先验证动态验证码；验证通过后 5 分钟内可执行此操作');
+    if (!hasMockSecurityProof()) {
+      return failure('请先完成安全验证；验证通过后 5 分钟内可执行此操作');
     }
     mockRecoveryCodes = Array.from({ length: 10 }, (_, index) => `DEMO-${String(index + 11).padStart(4, '0')}`);
     return success({ recoveryCodes: [...mockRecoveryCodes] });
@@ -300,6 +332,9 @@ export const mockApi = {
   },
 
   createPasskeyRegistrationOptions(authenticatorType: PasskeyItem['type']): ApiResponse<PasskeyRegistrationOptions> {
+    if ((mockTwoFactorEnabled || mockPasskeys.length > 0) && !hasMockSecurityProof()) {
+      return failure('请先完成安全验证；验证通过后 5 分钟内有效');
+    }
     const challengeToken = createMockChallenge();
     const user = currentUser ?? users[0];
     mockRegistrationTypes.set(challengeToken, authenticatorType);
@@ -327,7 +362,7 @@ export const mockApi = {
     });
   },
 
-  completePasskeyRegistration(request: CompletePasskeyRegistration): ApiResponse<PasskeyItem> {
+  completePasskeyRegistration(request: CompletePasskeyRegistration): ApiResponse<PasskeyRegistrationResult> {
     const passkey: PasskeyItem = {
       id: ulid(),
       name: request.name,
@@ -341,7 +376,11 @@ export const mockApi = {
     };
     mockRegistrationTypes.delete(request.challengeToken);
     mockPasskeys = [passkey, ...mockPasskeys.filter(item => item.credentialId !== passkey.credentialId)];
-    return success(passkey);
+    const recoveryCodes = mockRecoveryCodes.length === 0
+      ? Array.from({ length: 10 }, (_, index) => `DEMO-${String(index + 1).padStart(4, '0')}`)
+      : [];
+    if (recoveryCodes.length > 0) mockRecoveryCodes = recoveryCodes;
+    return success({ credential: passkey, recoveryCodes });
   },
 
   renamePasskey(id: string, name: string): ApiResponse<PasskeyItem> {
@@ -352,8 +391,20 @@ export const mockApi = {
   },
 
   deletePasskey(id: string): ApiResponse<object> {
+    if (!hasMockSecurityProof()) return failure('请先完成安全验证；验证通过后 5 分钟内有效');
     mockPasskeys = mockPasskeys.filter(item => item.id !== id);
     return success({});
+  },
+
+  createPasskeyManagementOptions(): ApiResponse<PasskeyAssertionOptions> {
+    return mockApi.createPasskeyAssertionOptions();
+  },
+
+  completePasskeyManagement(_challengeToken: string, _response: import('@simplewebauthn/browser').AuthenticationResponseJSON): ApiResponse<TwoFactorVerification> {
+    if (mockPasskeys.length === 0) return failure('当前账号尚未绑定 Passkey');
+    mockTwoFactorVerifiedUntil = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+    mockVerificationMethod = 'passkey';
+    return success({ validUntilUtc: mockTwoFactorVerifiedUntil, method: 'passkey' });
   },
 
   createPasskeyAssertionOptions(_loginChallengeToken?: string): ApiResponse<PasskeyAssertionOptions> {
