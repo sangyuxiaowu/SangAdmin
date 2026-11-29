@@ -9,10 +9,12 @@ import type { ClientSystemPolicy, LoginResponse, TwoFactorMethod, UserDto } from
 import { readClientPolicy } from '../api/sessionPolicy';
 import { useIdleSessionLock } from './useIdleSessionLock';
 import { DEFAULT_AVATAR } from '../utils';
+import { FEATURE_CONFIG } from '../config/features';
 
 interface AuthContextType {
   currentUser: User | null;
   isAuthenticated: boolean;
+  twoFactorEnabled: boolean;
   clientPolicy: ClientSystemPolicy | null;
   isLocked: boolean;
   maintenanceMode: boolean;
@@ -321,6 +323,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         currentUser,
         isAuthenticated,
+        twoFactorEnabled: FEATURE_CONFIG.enableTwoFactor,
         clientPolicy,
         isLocked,
         maintenanceMode,

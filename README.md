@@ -130,6 +130,11 @@ npm run dev
 
 两种模式均使用 `http://localhost:5173`，端口被占用时启动失败。`start` 模式不会提供 Mock 回退，接口行为由接入的后端负责。
 
+### 3. 独立关闭 2FA 前端功能
+
+在 `.env` 或运行环境中设置 `VITE_ENABLE_TWO_FACTOR=false`，即可隐藏 Passkey、TOTP、恢复码和应急恢复的登录、侧栏、个人中心及快捷命令入口。默认值为 `true`。
+该配置独立于后端 `SystemPolicy:TwoFactorEnabled`，允许两个模板分别使用；一起部署时应按需要同时调整。后端登录响应中的 `data.twoFactor` 提供启用状态和数量摘要。
+
 ### 4. 构建生产包与类型检查
 
 ```bash

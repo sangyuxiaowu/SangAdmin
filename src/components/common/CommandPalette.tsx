@@ -13,7 +13,7 @@ interface CommandPaletteProps {
 export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose, onNavigate }) => {
   const [query, setQuery] = useState('');
   const { toggleTheme, mode } = useTheme();
-  const { hasPermission } = useAuth();
+  const { hasPermission, twoFactorEnabled } = useAuth();
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -155,6 +155,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
   const filteredActions = actions.filter(
     item =>
       (!item.permission || hasPermission(item.permission as any)) &&
+      (item.path !== '/security-2fa' || twoFactorEnabled) &&
       (item.title.toLowerCase().includes(query.toLowerCase()) ||
         item.category.toLowerCase().includes(query.toLowerCase()))
   );

@@ -66,7 +66,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   mobileOpen,
   onCloseMobile
 }) => {
-  const { hasPermission } = useAuth();
+  const { hasPermission, twoFactorEnabled } = useAuth();
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
     'rbac-group': true,
     'system-group': false
@@ -117,22 +117,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
   };
 
-  // Filter menu items by user permissions
+  const isNavItemVisible = (item: NavItem) =>
+    (!item.permission || hasPermission(item.permission)) &&
+    (item.path !== '/security-2fa' || twoFactorEnabled);
+
+  // Filter menu items by user permissions and frontend feature configuration
   const renderNavItem = (item: NavItem) => {
-    // If item requires permission and user does not have it, omit or disable
-    if (item.permission && !hasPermission(item.permission)) {
-      return null;
-    }
+    if (!isNavItemVisible(item)) return null;
 
     const IconComponent = ICON_MAP[item.icon] || LayoutDashboard;
     const active = isGroupActive(item);
     const isPopoverOpen = popoverGroup?.item.id === item.id;
 
     if (item.children) {
-      // Filter children by permission
-      const allowedChildren = item.children.filter(
-        child => !child.permission || hasPermission(child.permission)
-      );
+      // Filter children by permission and frontend feature configuration
+      const allowedChildren = item.children.filter(isNavItemVisible);
 
       if (allowedChildren.length === 0) return null;
 
@@ -310,14 +309,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </span>
               </div>
               <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 font-bold shrink-0">
-                {popoverGroup.item.children?.filter(c => !c.permission || hasPermission(c.permission)).length}
+                {popoverGroup.item.children?.filter(isNavItemVisible).length}
               </span>
             </div>
 
             {/* Submenu Items List */}
             <div className="space-y-1">
               {popoverGroup.item.children
-                ?.filter(child => !child.permission || hasPermission(child.permission))
+                ?.filter(isNavItemVisible)
                 .map(child => {
                   const ChildIcon = ICON_MAP[child.icon] || LayoutDashboard;
                   const isChildActive = currentPath === child.path;

@@ -27,7 +27,7 @@ const DEFAULT_PATH = '/dashboard';
 const getHashPath = () => window.location.hash.slice(1) || DEFAULT_PATH;
 
 export const MainLayout: React.FC = () => {
-  const { maintenanceMode, currentUser } = useAuth();
+  const { maintenanceMode, currentUser, twoFactorEnabled } = useAuth();
   const [currentPath, setCurrentPath] = useState(getHashPath);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -67,7 +67,9 @@ export const MainLayout: React.FC = () => {
       case '/profile':
         return <ProfileView />;
       case '/security-2fa':
-        return <TwoFactorAuthView onNavigate={handleNavigate} />;
+        return twoFactorEnabled
+          ? <TwoFactorAuthView onNavigate={handleNavigate} />
+          : <DashboardView onNavigate={handleNavigate} />;
       case '/auth-security':
         return <AuthSecurityView onNavigate={handleNavigate} />;
       case '/settings':

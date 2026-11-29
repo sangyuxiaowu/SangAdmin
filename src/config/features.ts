@@ -14,16 +14,20 @@ export interface FeatureConfig {
   enableMultiRole: boolean;
   /** 是否支持用户直接权限设置 (VITE_ENABLE_USER_DIRECT_PERMISSIONS) */
   enableUserDirectPermissions: boolean;
+  /** 是否展示 2FA、Passkey、恢复码与应急恢复功能 (VITE_ENABLE_TWO_FACTOR) */
+  enableTwoFactor: boolean;
   /** 原生环境变量快照 */
   env: {
     multiRole: boolean;
     userDirectPermissions: boolean;
+    twoFactor: boolean;
   };
 }
 
 export const getFeatureConfig = (): FeatureConfig => {
   const envMultiRole = parseBool(import.meta.env.VITE_ENABLE_MULTI_ROLE, true);
   const envDirectPerm = parseBool(import.meta.env.VITE_ENABLE_USER_DIRECT_PERMISSIONS, true);
+  const envTwoFactor = parseBool(import.meta.env.VITE_ENABLE_TWO_FACTOR, true);
 
   const overrideMultiRole = import.meta.env.PROD ? null : localStorage.getItem('sang_feature_multi_role');
   const overrideDirectPerm = import.meta.env.PROD ? null : localStorage.getItem('sang_feature_direct_permissions');
@@ -34,9 +38,11 @@ export const getFeatureConfig = (): FeatureConfig => {
   return {
     enableMultiRole,
     enableUserDirectPermissions,
+    enableTwoFactor: envTwoFactor,
     env: {
       multiRole: envMultiRole,
       userDirectPermissions: envDirectPerm,
+      twoFactor: envTwoFactor,
     },
   };
 };

@@ -21,7 +21,7 @@ import { TwoFactorAuthSection } from '../components/business/security/TwoFactorA
 import { DEFAULT_AVATAR } from '../utils';
 
 export const ProfileView: React.FC = () => {
-  const { currentUser, updateProfile, changePassword, clientPolicy } = useAuth();
+  const { currentUser, updateProfile, changePassword, clientPolicy, twoFactorEnabled } = useAuth();
   const { mode, setMode } = useTheme();
   const { showAlert } = useModal();
 
@@ -51,6 +51,10 @@ export const ProfileView: React.FC = () => {
       bio: currentUser.bio || ''
     });
   }, [currentUser]);
+
+  useEffect(() => {
+    if (!twoFactorEnabled && activeTab === '2fa') setActiveTab('profile');
+  }, [twoFactorEnabled, activeTab]);
 
   // Password State
   const [passwords, setPasswords] = useState({
@@ -147,7 +151,7 @@ export const ProfileView: React.FC = () => {
           { id: 'security', label: '账号密码与当前会话', icon: Shield },
           { id: '2fa', label: '2FA 双因子与安全凭据', icon: Fingerprint },
           { id: 'preferences', label: '系统外观与偏好', icon: Laptop }
-        ].map(tab => {
+        ].filter(tab => twoFactorEnabled || tab.id !== '2fa').map(tab => {
           const IconComp = tab.icon;
           const isSelected = activeTab === tab.id;
           return (
@@ -349,16 +353,16 @@ export const ProfileView: React.FC = () => {
           <div className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm text-xs space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                当前登录中的设备与会话 (2FA 已防护)
+                {twoFactorEnabled ? '当前登录中的设备与会话 (2FA 已防护)' : '当前登录中的设备与会话'}
               </h3>
-              <button
+              {twoFactorEnabled && <button
                 type="button"
                 onClick={() => setActiveTab('2fa')}
                 className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center space-x-1"
               >
                 <Fingerprint className="w-3.5 h-3.5" />
                 <span>管理 2FA 与 Passkeys</span>
-              </button>
+              </button>}
             </div>
             <div className="space-y-3">
               <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/50 flex items-center justify-between">
@@ -381,7 +385,7 @@ export const ProfileView: React.FC = () => {
       )}
 
       {/* Tab 3: 2FA Security Settings */}
-      {activeTab === '2fa' && (
+      {twoFactorEnabled && activeTab === '2fa' && (
         <TwoFactorAuthSection />
       )}
 

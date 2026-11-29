@@ -148,12 +148,20 @@ const mockRegistrationTypes = new Map<string, PasskeyItem['type']>();
 const toBase64Url = (bytes: Uint8Array) => btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(''))
   .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 const createMockChallenge = () => toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+const mockTwoFactorSummary = (): LoginResponse['twoFactor'] => ({
+  enabled: systemPolicy.twoFactorEnabled,
+  required: systemPolicy.twoFactorEnabled && systemPolicy.requireTwoFactorAuthentication,
+  totpEnabled: mockTwoFactorEnabled,
+  passkeyCount: mockPasskeys.length,
+  recoveryCodesRemaining: mockRecoveryCodes.length,
+});
 let systemPolicy: SystemPolicySettings = {
   idleSessionTimeoutMinutes: 15,
   minimumPasswordLength: 12,
   apiRequestsPerMinute: 1000,
   auditLogPersistenceEnabled: true,
   auditLogRetentionDays: 90,
+  twoFactorEnabled: true,
   requireTwoFactorAuthentication: false,
   maintenanceMode: false,
 };
@@ -190,10 +198,11 @@ export const mockApi = {
     }
 
     currentUser = user;
-    if (mockTwoFactorEnabled || mockPasskeys.length > 0) {
+    if (systemPolicy.twoFactorEnabled && (mockTwoFactorEnabled || mockPasskeys.length > 0)) {
       return success({
         requiresTwoFactor: true,
         challengeToken: mockTwoFactorChallenge,
+        twoFactor: mockTwoFactorSummary(),
         availableTwoFactorMethods: [
           ...(mockTwoFactorEnabled ? ['totp' as const] : []),
           ...(mockPasskeys.length > 0 ? ['passkey' as const] : []),
@@ -204,10 +213,11 @@ export const mockApi = {
         },
       });
     }
-    if (systemPolicy.requireTwoFactorAuthentication) {
+    if (systemPolicy.twoFactorEnabled && systemPolicy.requireTwoFactorAuthentication) {
       return success({
         requiresTwoFactorSetup: true,
         challengeToken: mockTwoFactorChallenge,
+        twoFactor: mockTwoFactorSummary(),
         clientPolicy: {
           idleSessionTimeoutMinutes: systemPolicy.idleSessionTimeoutMinutes,
           minimumPasswordLength: systemPolicy.minimumPasswordLength,
@@ -221,6 +231,7 @@ export const mockApi = {
       token: `mock-token-${user.id}`,
       expiration: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
       user,
+      twoFactor: mockTwoFactorSummary(),
       clientPolicy: {
         idleSessionTimeoutMinutes: systemPolicy.idleSessionTimeoutMinutes,
         minimumPasswordLength: systemPolicy.minimumPasswordLength,
@@ -235,6 +246,7 @@ export const mockApi = {
       token: `mock-token-${user.id}`,
       expiration: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
       user,
+      twoFactor: mockTwoFactorSummary(),
       clientPolicy: {
         idleSessionTimeoutMinutes: systemPolicy.idleSessionTimeoutMinutes,
         minimumPasswordLength: systemPolicy.minimumPasswordLength,
@@ -243,6 +255,7 @@ export const mockApi = {
   },
 
   recoverAccount(challengeToken: string, recoveryCode: string): ApiResponse<RecoveryLoginResult> {
+    if (!systemPolicy.twoFactorEnabled) return failure('当前系统未启用双因素认证功能');
     if (challengeToken !== mockTwoFactorChallenge || !mockRecoveryCodes.includes(recoveryCode)) {
       return failure('恢复码无效');
     }
@@ -257,6 +270,7 @@ export const mockApi = {
         token: `mock-token-${user.id}`,
         expiration: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
         user,
+        twoFactor: mockTwoFactorSummary(),
         clientPolicy: {
           idleSessionTimeoutMinutes: systemPolicy.idleSessionTimeoutMinutes,
           minimumPasswordLength: systemPolicy.minimumPasswordLength,

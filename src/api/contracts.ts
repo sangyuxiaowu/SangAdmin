@@ -60,17 +60,27 @@ export interface SystemPolicySettings extends ClientSystemPolicy {
   apiRequestsPerMinute: number;
   auditLogPersistenceEnabled: boolean;
   auditLogRetentionDays: number;
+  twoFactorEnabled: boolean;
   requireTwoFactorAuthentication: boolean;
   maintenanceMode: boolean;
 }
 
 export type TwoFactorMethod = 'totp' | 'passkey';
 
+export interface LoginTwoFactorSummary {
+  enabled: boolean;
+  required: boolean;
+  totpEnabled: boolean;
+  passkeyCount: number;
+  recoveryCodesRemaining: number;
+}
+
 export interface LoginResponse {
   token?: string;
   expiration?: string;
   user?: UserDto;
   clientPolicy: ClientSystemPolicy;
+  twoFactor: LoginTwoFactorSummary;
   requiresTwoFactor?: boolean;
   requiresTwoFactorSetup?: boolean;
   challengeToken?: string | null;

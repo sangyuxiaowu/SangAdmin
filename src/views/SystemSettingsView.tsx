@@ -18,7 +18,7 @@ import { useModal } from '../context/ModalContext';
 import { api } from '../api/client';
 import type { SystemPolicySettings } from '../api/contracts';
 import { AccessDeniedView } from './AccessDeniedView';
-import { getFeatureConfig, setFeatureOverride } from '../config/features';
+import { FEATURE_CONFIG, getFeatureConfig, setFeatureOverride } from '../config/features';
 
 interface SystemSettingsViewProps {
   onNavigate: (path: string) => void;
@@ -36,6 +36,7 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({ onNaviga
   const [maintenance, setMaintenance] = useState(false);
   const [sessionTimeout, setSessionTimeout] = useState('30');
   const [passwordMinLength, setPasswordMinLength] = useState('12');
+  const [twoFactorEnabled, setTwoFactorEnabled] = useState(true);
   const [require2FA, setRequire2FA] = useState(true);
   const [apiRateLimit, setApiRateLimit] = useState('1000');
   const [logRetentionDays, setLogRetentionDays] = useState('90');
@@ -51,6 +52,7 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({ onNaviga
     setApiRateLimit(String(settings.apiRequestsPerMinute));
     setLogRetentionDays(String(settings.auditLogRetentionDays));
     setAuditLogPersistence(settings.auditLogPersistenceEnabled);
+    setTwoFactorEnabled(settings.twoFactorEnabled);
     setRequire2FA(settings.requireTwoFactorAuthentication);
     setMaintenance(settings.maintenanceMode);
   };
@@ -112,6 +114,7 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({ onNaviga
       apiRequestsPerMinute: Number(apiRateLimit),
       auditLogPersistenceEnabled: auditLogPersistence,
       auditLogRetentionDays: Number(logRetentionDays),
+      twoFactorEnabled,
       requireTwoFactorAuthentication: require2FA,
       maintenanceMode: maintenance,
     };
@@ -251,10 +254,26 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({ onNaviga
                 </p>
               </div>
             </label>
+            {FEATURE_CONFIG.enableTwoFactor && <>
             <label className="flex items-center space-x-3 cursor-pointer">
               <input
                 type="checkbox"
+                checked={twoFactorEnabled}
+                onChange={e => setTwoFactorEnabled(e.target.checked)}
+                className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 w-4 h-4"
+              />
+              <div>
+                <span className="font-bold text-slate-800 dark:text-slate-200">启用后端 2FA 功能</span>
+                <p className="text-[11px] text-slate-400">
+                  控制 TOTP、Passkey、恢复码和登录二次验证。前端显示由 VITE_ENABLE_TWO_FACTOR 独立配置。
+                </p>
+              </div>
+            </label>
+            <label className={`flex items-center space-x-3 ${twoFactorEnabled ? 'cursor-pointer' : 'cursor-not-allowed opacity-50'}`}>
+              <input
+                type="checkbox"
                 checked={require2FA}
+                disabled={!twoFactorEnabled}
                 onChange={e => setRequire2FA(e.target.checked)}
                 className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 w-4 h-4"
               />
@@ -263,10 +282,11 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({ onNaviga
                   强制全员开启 2FA 双因子安全身份验证
                 </span>
                 <p className="text-[11px] text-slate-400">
-                  未启用 TOTP 的用户必须先完成验证器绑定，之后每次登录均需动态码。
+                  仅在启用后端 2FA 时生效。未绑定 TOTP 或 Passkey 的用户需先完成绑定，之后登录需第二因素。
                 </p>
               </div>
             </label>
+            </>}
 
             <label className="flex items-center space-x-3 cursor-pointer">
               <input

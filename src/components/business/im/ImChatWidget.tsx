@@ -7,6 +7,7 @@ import { ImChatWindow } from './ImChatWindow';
 import { ImInputBar } from './ImInputBar';
 import { ImContactInfoModal } from './ImContactInfoModal';
 import type { ImActionOption, ImMessage } from './types';
+import { useAuth } from '../../../context/AuthContext';
 
 export interface ImChatWidgetProps {
   /**
@@ -31,6 +32,7 @@ export const ImChatWidget: React.FC<ImChatWidgetProps> = ({
   onNavigate,
   defaultOpen = false
 }) => {
+  const { twoFactorEnabled } = useAuth();
   const [isOpen, setIsOpen] = useState(defaultOpen);
   const [isMaximized, setIsMaximized] = useState(false);
   const [showContactInfo, setShowContactInfo] = useState(false);
@@ -71,6 +73,13 @@ export const ImChatWidget: React.FC<ImChatWidgetProps> = ({
     totalUnreadCount
   } = useImState();
 
+  const visibleActiveMessages = React.useMemo(() => twoFactorEnabled
+    ? activeMessages
+    : activeMessages.map(message => ({
+        ...message,
+        actions: message.actions?.filter(action => action.action !== 'navigate' || action.payload !== '/security-2fa')
+      })), [activeMessages, twoFactorEnabled]);
+
   const handleSelectSession = (id: string) => {
     setActiveSessionId(id);
     setShowMobileChat(true);
@@ -79,6 +88,7 @@ export const ImChatWidget: React.FC<ImChatWidgetProps> = ({
 
   const handleActionClick = (action: ImActionOption) => {
     if (action.action === 'navigate' && action.payload) {
+      if (!twoFactorEnabled && action.payload === '/security-2fa') return;
       if (onNavigate) {
         onNavigate(action.payload);
       }
@@ -150,7 +160,7 @@ export const ImChatWidget: React.FC<ImChatWidgetProps> = ({
                   <>
                     <ImChatWindow
                       contact={activeContact}
-                      messages={activeMessages}
+                      messages={visibleActiveMessages}
                       isTyping={isTyping}
                       isMuted={isMuted}
                       isPinned={pinnedSessionIds.includes(activeContact.id)}
