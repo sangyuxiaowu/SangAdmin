@@ -1,5 +1,6 @@
 import type {
   ApiResponse,
+  AdminTwoFactorResetResult,
   AuthAuditLogItem,
   AuthAuditLogQueryParameters,
   AuthIpBanInfo,
@@ -444,6 +445,7 @@ export const mockApi = {
       token: `mock-token-${user.id}`,
       expiration: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
       user,
+      twoFactor: mockTwoFactorSummary(),
       clientPolicy: {
         idleSessionTimeoutMinutes: systemPolicy.idleSessionTimeoutMinutes,
         minimumPasswordLength: systemPolicy.minimumPasswordLength,
@@ -646,6 +648,19 @@ export const mockApi = {
     const user = users.find(u => u.id === id);
     if (!user) return failure('用户不存在');
     return success({});
+  },
+
+  resetUserTwoFactor(id: string): ApiResponse<AdminTwoFactorResetResult> {
+    const user = users.find(item => item.id === id);
+    if (!user) return failure('用户不存在');
+    if (user.isAdministrator) return failure('超级管理员的 2FA 只能通过登录服务器上的 AdminBootstrap 工具清除');
+    if (!hasMockSecurityProof() || mockVerificationMethod === 'recovery') return failure('请先完成本人 TOTP 或 Passkey 安全验证');
+    mockTwoFactorEnabled = false;
+    mockPasskeys = [];
+    mockRecoveryCodes = [];
+    mockTwoFactorVerifiedUntil = null;
+    mockVerificationMethod = null;
+    return success({ passkeyCount: 0, recoveryCodesRemaining: 0 });
   },
 
   createRole(request: CreateRoleRequest): ApiResponse<RoleDto> {

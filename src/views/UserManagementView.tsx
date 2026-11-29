@@ -26,7 +26,8 @@ import {
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
-  Loader2
+  Loader2,
+  Fingerprint
 } from 'lucide-react';
 import { usePermissions } from '../context/PermissionContext';
 import { useAuth } from '../context/AuthContext';
@@ -35,6 +36,10 @@ import { CustomSelect } from '../components/common/CustomSelect';
 import { MultiRoleSelector } from '../components/business/users/MultiRoleSelector';
 import { UserDirectPermissionsModal } from '../components/business/users/UserDirectPermissionsModal';
 import { getFeatureConfig } from '../config/features';
+import { SecurityVerificationCard } from '../components/business/security/SecurityVerificationCard';
+import type { SecurityVerificationHandle } from '../components/business/security/SecurityVerificationCard';
+import type { TwoFactorStatus } from '../api/contracts';
+import { api } from '../api/client';
 import type { User, UserStatus, PermissionCode } from '../types';
 import { AccessDeniedView } from './AccessDeniedView';
 import { DEFAULT_AVATAR } from '../utils';
@@ -74,6 +79,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
     saveUserStatus,
     removeUser,
     resetUserPassword,
+    resetUserTwoFactor,
     reloadUsers,
     reloadRoles,
     reloadPermissions,
@@ -81,9 +87,11 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
     isAllUsersLoaded,
     totalUserCount
   } = usePermissions();
-  const { currentUser, hasPermission, addActivityLog, clientPolicy } = useAuth();
+  const { currentUser, hasPermission, addActivityLog, clientPolicy, twoFactorEnabled } = useAuth();
   const minimumPasswordLength = clientPolicy?.minimumPasswordLength ?? 12;
   const { showAlert, showConfirm } = useModal();
+  const verificationRef = React.useRef<SecurityVerificationHandle>(null);
+  const [securityStatus, setSecurityStatus] = useState<TwoFactorStatus | null>(null);
 
   const [featureConfig, setFeatureConfig] = useState(getFeatureConfig());
 
@@ -361,6 +369,51 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
     );
   };
 
+  const handleResetTwoFactor = (user: User) => {
+    if (!twoFactorEnabled || !currentUser?.isAdministrator || !hasPermission('users.two-factor-reset')) return;
+    if (user.id === currentUser.id || user.isAdministrator) {
+      showAlert({
+        title: '安全保护',
+        message: '超级管理员的 2FA 只能通过登录服务器上的 AdminBootstrap 工具清除。',
+        type: 'warning'
+      });
+      return;
+    }
+
+    const performReset = async () => {
+      showConfirm({
+        title: '清除用户的全部 2FA',
+        message: `将清除用户【${user.name}】的 Passkey、TOTP、恢复码和既有会话。该操作不可撤销。`,
+        type: 'danger',
+        confirmText: '确认清除',
+        onConfirm: async () => {
+          try {
+            await resetUserTwoFactor(user.id);
+            triggerRefresh();
+            addActivityLog('清除用户 2FA', `清除了用户【${user.name}】的全部安全凭据`, 'warning');
+            showAlert({ title: '已清除', message: '目标用户的全部 2FA 凭据、恢复码和旧会话已失效。', type: 'success' });
+          } catch (error) {
+            showAlert({ title: '清除失败', message: error instanceof Error ? error.message : '无法清除用户 2FA', type: 'danger' });
+          }
+        }
+      });
+    };
+
+    void (async () => {
+      try {
+        const status = await api.getTwoFactorStatus();
+        setSecurityStatus(status.data);
+        if (status.data.verifiedUntilUtc && Date.parse(status.data.verifiedUntilUtc) > Date.now()) {
+          performReset();
+        } else {
+          verificationRef.current?.open();
+        }
+      } catch (error) {
+        showAlert({ title: '无法读取安全状态', message: error instanceof Error ? error.message : '请稍后重试', type: 'danger' });
+      }
+    })();
+  };
+
   const handleDelete = (user: User) => {
     if (user.id === currentUser?.id) {
       showAlert({
@@ -406,6 +459,23 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto animate-fade-in">
+      {twoFactorEnabled && currentUser?.isAdministrator && hasPermission('users.two-factor-reset') && securityStatus && (
+        <SecurityVerificationCard
+          ref={verificationRef}
+          totpEnabled={securityStatus.enabled}
+          hasPasskeys={securityStatus.hasPasskeys}
+          verifiedUntilUtc={securityStatus.verifiedUntilUtc}
+          verificationMethod={securityStatus.verificationMethod}
+          onVerified={verification => setSecurityStatus(previous => previous ? {
+            ...previous,
+            verifiedUntilUtc: verification.validUntilUtc,
+            verificationMethod: verification.method,
+          } : previous)}
+          onExpired={() => setSecurityStatus(previous => previous ? {
+            ...previous, verifiedUntilUtc: null, verificationMethod: null,
+          } : previous)}
+        />
+      )}
       {/* Header Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm">
         <div>
@@ -669,6 +739,16 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
                                 title="重置安全密码"
                               >
                                 <Key className="w-4 h-4" />
+                              </button>
+                            )}
+
+                            {twoFactorEnabled && currentUser?.isAdministrator && hasPermission('users.two-factor-reset') && !user.isAdministrator && (
+                              <button
+                                onClick={() => handleResetTwoFactor(user)}
+                                className="p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-500 hover:text-rose-600 transition-colors"
+                                title="清除该用户的全部 2FA（需要本人有效第二因素）"
+                              >
+                                <Fingerprint className="w-4 h-4" />
                               </button>
                             )}
 

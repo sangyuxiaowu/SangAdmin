@@ -14,6 +14,7 @@ export type PermissionCode =
   | 'users.authorization'
   | 'users.password'
   | 'users.delete'
+  | 'users.two-factor-reset'
   | 'org:view'
   | 'org:manage'
   | 'roles.read'

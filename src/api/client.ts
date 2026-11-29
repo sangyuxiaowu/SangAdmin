@@ -1,6 +1,6 @@
 import type {
-  ApiResponse, AuthAuditLogItem, AuthAuditLogQueryParameters, AuthIpBanInfo, AuthSecuritySettings,
-  BanIpRequest, CompletePasskeyAssertion, CompletePasskeyRegistration, CreateRoleRequest, CreateUserRequest,
+  ApiResponse, AdminTwoFactorResetResult, AuthAuditLogItem, AuthAuditLogQueryParameters, AuthIpBanInfo,
+  AuthSecuritySettings, BanIpRequest, CompletePasskeyAssertion, CompletePasskeyRegistration, CreateRoleRequest, CreateUserRequest,
   LoginRequest, LoginResponse, PagedResponse, PasskeyAssertionOptions, PasskeyItem, PasskeyRegistrationOptions,
   PasskeyRegistrationResult, RecoveryLoginResult, ResourceDto, RoleDto, SystemPolicySettings, TwoFactorSetup,
   TwoFactorSetupCompletion, TwoFactorStatus, TwoFactorVerification, UpdateProfileRequest, UpdateRoleRequest, UpdateUserAuthorizationRequest,
@@ -89,7 +89,7 @@ const request = async <T>(path: string, init?: RequestInit, handleUnauthorized =
   const method = init?.method?.toUpperCase() ?? 'GET';
   const isLoginFlow = path === '/api/auth/login' || path === '/api/auth/recovery' || path.startsWith('/api/auth/passkeys/assertion/');
   const isSecurityManagement = path === '/api/auth/two-factor' || path === '/api/auth/two-factor/disable' ||
-    path === '/api/auth/recovery-codes' || path.startsWith('/api/auth/two-factor/setup') ||
+    path === '/api/auth/recovery-codes' || path === '/api/auth/two-factor/recovery-codes' || path.startsWith('/api/auth/two-factor/setup') ||
     path.startsWith('/api/auth/passkeys/registration/') || (method === 'DELETE' && path.startsWith('/api/auth/passkeys/'));
   const recoveryToken = isSecurityManagement ? getRecoveryToken() : null;
   if (maintenanceActive && token && !isLoginFlow && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
@@ -460,6 +460,12 @@ export const api = {
           method: 'PUT',
           body: JSON.stringify({ newPassword, currentPassword }),
         });
+  },
+
+  async resetUserTwoFactor(id: string): Promise<ApiResponse<AdminTwoFactorResetResult>> {
+    return isMockMode
+      ? (await import('./mockApi')).mockApi.resetUserTwoFactor(id)
+      : request<AdminTwoFactorResetResult>(`/api/users/${id}/two-factor/reset`, { method: 'POST', body: JSON.stringify({}) });
   },
 
   async createRole(requestBody: CreateRoleRequest): Promise<ApiResponse<RoleDto>> {

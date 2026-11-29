@@ -68,6 +68,12 @@ export const ALL_PERMISSIONS: PermissionNode[] = [
     category: '用户管理'
   },
   {
+    code: 'users.two-factor-reset',
+    name: '清除用户 2FA',
+    description: '超级管理员验证本人第二因素后清除其他用户的安全凭据',
+    category: '用户管理'
+  },
+  {
     code: 'org:view',
     name: '查看机构树',
     description: '允许查看组织架构及部门人员分布',

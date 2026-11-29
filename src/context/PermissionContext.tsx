@@ -27,6 +27,7 @@ interface PermissionContextType {
   deleteUser: (id: string) => void;
   removeUser: (id: string) => Promise<void>;
   resetUserPassword: (id: string, password: string, currentPassword: string) => Promise<void>;
+  resetUserTwoFactor: (id: string) => Promise<void>;
   getRoleById: (id: string) => Role | undefined;
   getRolePermissions: (roleId: string) => PermissionCode[];
   getUserEffectivePermissions: (user: User) => PermissionCode[];
@@ -333,6 +334,11 @@ export const PermissionProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     await api.resetPassword(id, password, currentPassword);
   };
 
+  const resetUserTwoFactor = async (id: string) => {
+    await api.resetUserTwoFactor(id);
+    await reloadUsers();
+  };
+
   const getRoleById = (id: string) => {
     return roles.find(r => r.id === id);
   };
@@ -392,6 +398,7 @@ export const PermissionProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         deleteUser,
         removeUser,
         resetUserPassword,
+        resetUserTwoFactor,
         getRoleById,
         getRolePermissions,
         getUserEffectivePermissions,

@@ -172,6 +172,11 @@ export interface UserQueryParameters {
   pageSize?: number;
 }
 
+export interface AdminTwoFactorResetResult {
+  passkeyCount: number;
+  recoveryCodesRemaining: number;
+}
+
 export interface UserDto {
   id: string;
   userName: string;
