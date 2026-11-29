@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
 import {
   Sparkles,
   Lock,
@@ -13,11 +14,12 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { api } from '../api/client';
 import { useTheme } from '../context/ThemeContext';
 import { MaintenanceNotice } from '../components/common/MaintenanceNotice';
 
 export const LoginPage: React.FC = () => {
-  const { login, loginError, maintenanceMode } = useAuth();
+  const { login, loginError, maintenanceMode, twoFactorChallenge, completeTwoFactorLogin, cancelTwoFactorChallenge } = useAuth();
   const { toggleTheme, effectiveTheme } = useTheme();
   const isMockMode = import.meta.env.MODE === 'mock';
 
@@ -26,6 +28,9 @@ export const LoginPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [verificationCode, setVerificationCode] = useState('');
+  const [setup, setSetup] = useState<{ authenticatorUri: string; sharedKey: string } | null>(null);
+  const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -36,7 +41,47 @@ export const LoginPage: React.FC = () => {
     setLoading(false);
     if (!success) {
       setError('登录未成功');
+      return;
     }
+  };
+
+  useEffect(() => {
+    if (!twoFactorChallenge?.setupRequired || setup) return;
+    let active = true;
+    setLoading(true);
+    void api.beginRequiredTwoFactorSetup(twoFactorChallenge.token)
+      .then(response => { if (active) setSetup(response.data); })
+      .catch(setupError => { if (active) setError(setupError instanceof Error ? setupError.message : '无法开始安全验证器设置'); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [twoFactorChallenge?.setupRequired, twoFactorChallenge?.token, setup]);
+
+  const handleTwoFactorSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!twoFactorChallenge) return;
+    setLoading(true);
+    setError('');
+    try {
+      if (twoFactorChallenge.setupRequired) {
+        const result = await api.completeRequiredTwoFactorSetup(twoFactorChallenge.token, verificationCode);
+        setRecoveryCodes(result.data.recoveryCodes);
+        return;
+      }
+      const success = await completeTwoFactorLogin(verificationCode);
+      if (!success) setError(loginError || '动态验证码或恢复码无效');
+    } catch (verificationError) {
+      setError(verificationError instanceof Error ? verificationError.message : '双因素验证失败');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRecoveryCodesSaved = () => {
+    setRecoveryCodes(null);
+    setSetup(null);
+    setVerificationCode('');
+    cancelTwoFactorChallenge();
+    setError('双因素认证已启用，请使用刚设置的动态验证码重新登录。');
   };
 
   const handleQuickSelect = (account: string) => {
@@ -104,6 +149,35 @@ export const LoginPage: React.FC = () => {
         )}
 
         {/* Login Form */}
+        {recoveryCodes ? (
+          <div className="space-y-4">
+            <div className="text-sm font-semibold">请保存以下一次性恢复码</div>
+            <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-4 font-mono text-center text-sm">
+              {recoveryCodes.map(code => <div key={code}>{code}</div>)}
+            </div>
+            <button type="button" onClick={handleRecoveryCodesSaved} className="w-full rounded-xl bg-emerald-600 py-3 text-sm font-semibold text-white">我已保存，返回登录</button>
+          </div>
+        ) : twoFactorChallenge?.setupRequired ? (
+          <form onSubmit={handleTwoFactorSubmit} className="space-y-4">
+            <div className="space-y-2 text-center">
+              <ShieldCheck className="mx-auto h-8 w-8 text-emerald-600" />
+              <h2 className="text-lg font-bold">设置双因素认证</h2>
+              <p className="text-xs text-slate-500">管理员已要求启用 TOTP。请使用验证器应用扫描二维码，再输入应用生成的 6 位代码。</p>
+            </div>
+            {setup && <div className="space-y-3 text-center"><div className="inline-block rounded-xl bg-white p-3"><QRCodeSVG value={setup.authenticatorUri} size={176} /></div><div className="break-all font-mono text-xs text-slate-500">密钥：{setup.sharedKey}</div></div>}
+            {(error || loginError) && <div role="alert" className="text-xs text-rose-600">{loginError || error}</div>}
+            <input autoFocus required inputMode="numeric" autoComplete="one-time-code" value={verificationCode} onChange={event => setVerificationCode(event.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="6 位动态验证码" className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-center font-mono text-lg tracking-[0.25em] dark:border-slate-800 dark:bg-slate-950" />
+            <button type="submit" disabled={loading || verificationCode.length !== 6} className="w-full rounded-xl bg-emerald-600 py-3 text-sm font-semibold text-white disabled:opacity-50">{loading ? '正在验证...' : '验证并启用'}</button>
+          </form>
+        ) : twoFactorChallenge ? (
+          <form onSubmit={handleTwoFactorSubmit} className="space-y-4">
+            <div className="space-y-2 text-center"><ShieldCheck className="mx-auto h-8 w-8 text-emerald-600" /><h2 className="text-lg font-bold">双因素验证</h2><p className="text-xs text-slate-500">请输入验证器中的 6 位代码，或输入一次性恢复码。</p></div>
+            {(error || loginError) && <div role="alert" className="text-xs text-rose-600">{loginError || error}</div>}
+            <input autoFocus required autoComplete="one-time-code" value={verificationCode} onChange={event => setVerificationCode(event.target.value)} placeholder="动态验证码或恢复码" className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-center font-mono text-lg dark:border-slate-800 dark:bg-slate-950" />
+            <button type="submit" disabled={loading || !verificationCode.trim()} className="w-full rounded-xl bg-emerald-600 py-3 text-sm font-semibold text-white disabled:opacity-50">{loading ? '正在验证...' : '验证并登录'}</button>
+            <button type="button" onClick={() => { cancelTwoFactorChallenge(); setVerificationCode(''); setError(''); }} className="w-full py-2 text-xs text-slate-500">返回账号密码登录</button>
+          </form>
+        ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           {maintenanceMode && <MaintenanceNotice />}
           {(error || loginError) && !maintenanceMode && (
@@ -182,6 +256,7 @@ export const LoginPage: React.FC = () => {
             )}
           </button>
         </form>
+        )}
 
         {/* Bottom Feature Badges */}
         <div className="mt-8 pt-4 border-t border-slate-200/80 dark:border-slate-800/60 flex items-center justify-around text-[11px] text-slate-500 dark:text-slate-400">

@@ -263,7 +263,7 @@ export const SystemSettingsView: React.FC<SystemSettingsViewProps> = ({ onNaviga
                   强制全员开启 2FA 双因子安全身份验证
                 </span>
                 <p className="text-[11px] text-slate-400">
-                  待接入双因子验证流程。
+                  未启用 TOTP 的用户必须先完成验证器绑定，之后每次登录均需动态码。
                 </p>
               </div>
             </label>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Fingerprint, ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import { TwoFactorAuthSection } from '../components/business/security/TwoFactorAuthSection';
 import { useAuth } from '../context/AuthContext';
 import { AccessDeniedView } from './AccessDeniedView';

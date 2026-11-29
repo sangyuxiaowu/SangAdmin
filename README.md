@@ -10,7 +10,8 @@
   - 支持多角色分配与可视化权限矩阵勾选。
   - 视图级与按钮级权限守卫拦截（`useAuth` / `hasPermission` 动态钩子）。
 - **🔑 2FA 双因子安全认证与凭据管理 (`/security-2fa`)**：
-  - **Passkey 通行密钥**：基于 WebAuthn 标准支持 Touch ID、Face ID、物理安全密钥与设备 PIN 凭据绑定。
+  - **Passkey 通行密钥（界面演示）**：展示 Touch ID、Face ID、物理安全密钥与设备 PIN 凭据管理交互。
+  - **TOTP 验证器与一次性恢复码**：支持二维码绑定、登录二次验证、恢复码轮换和安全停用。
   - **TOTP 基于时间的一次性口令**：支持 Google Authenticator / 微软验证器等主流 App 扫码绑定，提供 Base32 密钥与 10 组应急备用恢复码。
 - **🚫 认证安全策略与 IP 封禁防护 (`/auth-security`)**：
   - 防暴力破解自动化拦截（支持失败尝试次数阈值、时间窗口与封禁时长自定义）。

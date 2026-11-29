@@ -5,7 +5,6 @@ import {
   Fingerprint,
   Smartphone,
   Laptop,
-  Shield,
   ShieldCheck,
   QrCode,
   Copy,
@@ -26,6 +25,8 @@ import {
 import { QRCodeSVG } from 'qrcode.react';
 import { useAuth } from '../../../context/AuthContext';
 import { useModal } from '../../../context/ModalContext';
+import { api } from '../../../api/client';
+import type { TwoFactorSetup, TwoFactorStatus } from '../../../api/contracts';
 
 export interface PasskeyItem {
   id: string;
@@ -61,31 +62,25 @@ export const TwoFactorAuthSection: React.FC = () => {
   const [editPasskeyName, setEditPasskeyName] = useState('');
 
   // ==================== TOTP STATE ====================
-  const [totpEnabled, setTotpEnabled] = useState(false);
-  const [totpSecret] = useState('JBSWY3DPEHPK3PXP');
+  const [totpStatus, setTotpStatus] = useState<TwoFactorStatus | null>(null);
+  const [totpSetup, setTotpSetup] = useState<TwoFactorSetup | null>(null);
+  const [isTotpLoading, setIsTotpLoading] = useState(true);
+  const [showTotpDetails, setShowTotpDetails] = useState(false);
+  const [totpError, setTotpError] = useState('');
+  const totpEnabled = totpStatus?.enabled ?? false;
+  const totpSecret = totpSetup?.sharedKey ?? '';
   const [showManualKey, setShowManualKey] = useState(false);
   const [copiedKey, setCopiedKey] = useState(false);
   const [totpCode, setTotpCode] = useState(['', '', '', '', '', '']);
   const [totpSecondsRemaining, setTotpSecondsRemaining] = useState(30);
   const [isVerifyingTotp, setIsVerifyingTotp] = useState(false);
   const [showBackupCodesModal, setShowBackupCodesModal] = useState(false);
-  const [backupCodes] = useState<string[]>([
-    '4A89-20F1',
-    '81DE-99C3',
-    '33BC-55A1',
-    'F721-04E6',
-    '9B63-12A8',
-    '65DC-88FE',
-    '7721-99A0',
-    '12FF-44B7',
-    '55EE-33A2',
-    '90CD-77E1'
-  ]);
+  const [backupCodes, setBackupCodes] = useState<string[]>([]);
   const [copiedAllCodes, setCopiedAllCodes] = useState(false);
 
   const totpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
-  // 30s countdown timer for TOTP simulation
+  // 30s countdown shown by the authenticator application.
   useEffect(() => {
     const timer = setInterval(() => {
       const sec = 30 - (Math.floor(Date.now() / 1000) % 30);
@@ -93,6 +88,41 @@ export const TwoFactorAuthSection: React.FC = () => {
     }, 1000);
     return () => clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    void api.getTwoFactorStatus()
+      .then(response => {
+        if (!active) return;
+        setTotpStatus(response.data);
+      })
+      .catch(loadError => {
+        if (active) setTotpError(loadError instanceof Error ? loadError.message : '无法读取双因素认证状态');
+      })
+      .finally(() => { if (active) setIsTotpLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  const handleToggleTotpDetails = async () => {
+    if (showTotpDetails) {
+      setShowTotpDetails(false);
+      setTotpCode(['', '', '', '', '', '']);
+      setShowManualKey(false);
+      return;
+    }
+    setShowTotpDetails(true);
+    if (totpEnabled || totpSetup) return;
+    setIsTotpLoading(true);
+    setTotpError('');
+    try {
+      const response = await api.beginTwoFactorSetup();
+      setTotpSetup(response.data);
+    } catch (error) {
+      setTotpError(error instanceof Error ? error.message : '无法读取验证器密钥');
+    } finally {
+      setIsTotpLoading(false);
+    }
+  };
 
   // ---------------- Handlers for Passkey ----------------
   const handleOpenAddPasskey = () => {
@@ -172,7 +202,7 @@ export const TwoFactorAuthSection: React.FC = () => {
 
   // ---------------- Handlers for TOTP ----------------
   const handleCopySecretKey = () => {
-    navigator.clipboard.writeText(totpSecret);
+    void navigator.clipboard.writeText(totpSecret);
     setCopiedKey(true);
     setTimeout(() => setCopiedKey(false), 2000);
   };
@@ -209,7 +239,7 @@ export const TwoFactorAuthSection: React.FC = () => {
     totpInputRefs.current[focusIdx]?.focus();
   };
 
-  const handleVerifyAndEnableTotp = () => {
+  const handleVerifyAndEnableTotp = async () => {
     const fullCode = totpCode.join('');
     if (fullCode.length < 6) {
       showAlert({
@@ -221,13 +251,59 @@ export const TwoFactorAuthSection: React.FC = () => {
     }
 
     setIsVerifyingTotp(true);
-    setTimeout(() => {
-      setIsVerifyingTotp(false);
-      setTotpEnabled(true);
+    setTotpError('');
+    try {
+      const response = await api.completeTwoFactorSetup(fullCode);
+      setBackupCodes(response.data.recoveryCodes);
+      setTotpStatus({
+        enabled: true,
+        recoveryCodesRemaining: response.data.recoveryCodes.length,
+        verifiedUntilUtc: null,
+      });
       setTotpCode(['', '', '', '', '', '']);
       setShowBackupCodesModal(true);
       addActivityLog('启用 TOTP', '成功配置并激活了基于时间的一次性密码 (TOTP) 双因素身份验证', 'success');
-    }, 800);
+    } catch (error) {
+      setTotpError(error instanceof Error ? error.message : '动态验证码无效');
+    } finally {
+      setIsVerifyingTotp(false);
+    }
+  };
+
+  const handleVerifyTotpForManagement = async () => {
+    const fullCode = totpCode.join('');
+    if (fullCode.length !== 6) return;
+    setIsVerifyingTotp(true);
+    setTotpError('');
+    try {
+      const response = await api.verifyTwoFactor(fullCode);
+      setTotpStatus(previous => previous ? { ...previous, verifiedUntilUtc: response.data.validUntilUtc } : previous);
+      setTotpCode(['', '', '', '', '', '']);
+      addActivityLog('验证 TOTP', '为当前会话开启了 5 分钟的双因素安全操作时限', 'success');
+    } catch (error) {
+      setTotpError(error instanceof Error ? error.message : '动态验证码无效');
+    } finally {
+      setIsVerifyingTotp(false);
+    }
+  };
+
+  const handleRotateRecoveryCodes = async () => {
+    setIsVerifyingTotp(true);
+    setTotpError('');
+    try {
+      const response = await api.regenerateTwoFactorRecoveryCodes();
+      setBackupCodes(response.data.recoveryCodes);
+      setTotpStatus(previous => previous ? {
+        ...previous,
+        recoveryCodesRemaining: response.data.recoveryCodes.length,
+      } : previous);
+      setShowBackupCodesModal(true);
+      addActivityLog('轮换 2FA 恢复码', '旧恢复码已失效并生成了新恢复码', 'warning');
+    } catch (error) {
+      setTotpError(error instanceof Error ? error.message : '无法重新生成恢复码');
+    } finally {
+      setIsVerifyingTotp(false);
+    }
   };
 
   const handleDisableTotp = () => {
@@ -236,22 +312,29 @@ export const TwoFactorAuthSection: React.FC = () => {
       message: '停用 TOTP 后，登录时将不再要求输入动态验证码，账号安全性将有所降低。确定要停用吗？',
       type: 'danger',
       confirmText: '确定停用',
-      onConfirm: () => {
-        setTotpEnabled(false);
-        setTotpCode(['', '', '', '', '', '']);
-        addActivityLog('停用 TOTP', '停用了基于时间的一次性密码 (TOTP) 双因素身份验证', 'warning');
-        showAlert({
-          title: '已停用 TOTP',
-          message: 'TOTP 双因素身份验证已成功关闭。',
-          type: 'info'
-        });
+      onConfirm: async () => {
+        setIsVerifyingTotp(true);
+        setTotpError('');
+        try {
+          await api.disableTwoFactor();
+          setTotpStatus({ enabled: false, recoveryCodesRemaining: 0, verifiedUntilUtc: null });
+          const setup = await api.beginTwoFactorSetup();
+          setTotpSetup(setup.data);
+          setTotpCode(['', '', '', '', '', '']);
+          addActivityLog('停用 TOTP', '停用了基于时间的一次性密码 (TOTP) 双因素身份验证', 'warning');
+          showAlert({ title: '已停用 TOTP', message: 'TOTP 双因素身份验证已成功关闭。', type: 'info' });
+        } catch (error) {
+          setTotpError(error instanceof Error ? error.message : '无法停用 TOTP');
+        } finally {
+          setIsVerifyingTotp(false);
+        }
       }
     });
   };
 
   const handleCopyAllBackupCodes = () => {
     const text = `SangAdmin 2FA 应急恢复备用码 (每个仅限使用一次):\n\n${backupCodes.join('\n')}\n\n账号: ${currentUser?.email || 'admin@sang.cool'}\n生成时间: ${new Date().toLocaleString()}`;
-    navigator.clipboard.writeText(text);
+    void navigator.clipboard.writeText(text);
     setCopiedAllCodes(true);
     setTimeout(() => setCopiedAllCodes(false), 2000);
   };
@@ -267,9 +350,9 @@ export const TwoFactorAuthSection: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
-  const issuer = 'SangAdmin';
-  const account = currentUser?.email || 'admin@sang.cool';
-  const otpauthUrl = `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(account)}?${new URLSearchParams({ secret: totpSecret, issuer })}`;
+  const account = totpSetup?.account || currentUser?.email || 'admin@sang.cool';
+  const otpauthUrl = totpSetup?.authenticatorUri ?? '';
+  const managementVerificationValid = Boolean(totpStatus?.verifiedUntilUtc && Date.parse(totpStatus.verifiedUntilUtc) > Date.now());
 
   return (
     <div className="space-y-8 animate-fade-in">
@@ -444,19 +527,15 @@ export const TwoFactorAuthSection: React.FC = () => {
             </p>
           </div>
 
-          <div>
-            {totpEnabled ? (
+          <div className="flex flex-wrap items-center gap-3">
+            {isTotpLoading ? (
+              <span className="text-xs text-slate-400">正在读取 TOTP 状态...</span>
+            ) : totpEnabled ? (
               <div className="flex items-center space-x-2">
                 <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   <span>已启用 TOTP 验证</span>
                 </span>
-                <button
-                  onClick={handleDisableTotp}
-                  className="px-3 py-1 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors"
-                >
-                  停用
-                </button>
               </div>
             ) : (
               <span className="inline-flex items-center space-x-1 px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-800">
@@ -464,13 +543,26 @@ export const TwoFactorAuthSection: React.FC = () => {
                 <span>当前用户未启用 TOTP 验证</span>
               </span>
             )}
+            <button
+              type="button"
+              disabled={isTotpLoading || !totpStatus || isVerifyingTotp}
+              onClick={() => void handleToggleTotpDetails()}
+              aria-expanded={showTotpDetails}
+              aria-controls="totp-details"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-600 transition-colors hover:bg-indigo-100 disabled:opacity-50 dark:bg-indigo-950/60 dark:text-indigo-400"
+            >
+              {showTotpDetails ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+              {showTotpDetails ? '收起' : totpEnabled ? '管理 TOTP' : '设置 TOTP'}
+            </button>
           </div>
         </div>
 
+        {totpError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">{totpError}</p>}
+
         {/* Steps & Guidance */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {showTotpDetails && <div id="totp-details" className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left instructions and QR Code */}
-          <div className="lg:col-span-6 space-y-4">
+          <div className="lg:col-span-6 min-w-0 space-y-4">
             <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-800 space-y-2.5 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
               <div className="flex items-start space-x-2.5">
                 <span className="w-5 h-5 rounded-full bg-indigo-600 text-white text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
@@ -492,21 +584,23 @@ export const TwoFactorAuthSection: React.FC = () => {
             </div>
 
             {/* QR Code Container */}
+            {!totpEnabled && totpSetup && (
             <div className="flex flex-col items-center justify-center p-5 rounded-2xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 space-y-3">
               <TotpQrCodeSvg value={otpauthUrl} size={180} />
 
               <div className="text-center">
                 <div className="text-[11px] font-mono text-slate-400 dark:text-slate-500">
-                  {currentUser?.email || 'admin@sang.cool'}
+                  {account}
                 </div>
                 <div className="text-[10px] text-slate-400 mt-0.5">
                   兼容 Google Authenticator / 微软验证器 / 1Password / 微信小程序
                 </div>
               </div>
             </div>
+            )}
 
             {/* 无法扫描？使用文本密钥绑定 */}
-            <div className="border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-hidden">
+            {!totpEnabled && totpSetup && <div className="border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-hidden">
               <button
                 type="button"
                 onClick={() => setShowManualKey(!showManualKey)}
@@ -525,29 +619,29 @@ export const TwoFactorAuthSection: React.FC = () => {
                   <div className="space-y-1">
                     <div className="text-slate-400">账户名 / Account</div>
                     <div className="font-mono font-bold text-slate-800 dark:text-slate-200">
-                      {currentUser?.email || 'admin@sang.cool'}
+                      {account}
                     </div>
                   </div>
 
                   <div className="space-y-1">
                     <div className="text-slate-400">文本密钥 / Secret Key (Base32)</div>
-                    <div className="flex items-center space-x-2">
-                      <div className="flex-1 font-mono font-bold text-sm bg-slate-100 dark:bg-slate-800 px-3 py-2 rounded-xl text-slate-900 dark:text-slate-100 tracking-wider">
+                    <div className="flex items-center gap-2">
+                      <div className="min-w-0 flex-1 break-all font-mono font-bold text-sm bg-slate-100 dark:bg-slate-800 px-3 py-2 rounded-xl text-slate-900 dark:text-slate-100">
                         {totpSecret}
                       </div>
                       <button
                         onClick={handleCopySecretKey}
-                        className="px-3 py-2 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100 rounded-xl font-semibold flex items-center space-x-1 transition-all"
+                        aria-label={copiedKey ? '密钥已复制' : '复制密钥'}
+                        title={copiedKey ? '密钥已复制' : '复制密钥'}
+                        className="h-9 w-9 shrink-0 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100 rounded-xl flex items-center justify-center transition-all"
                       >
                         {copiedKey ? (
                           <>
                             <Check className="w-4 h-4 text-emerald-500" />
-                            <span>已复制</span>
                           </>
                         ) : (
                           <>
                             <Copy className="w-4 h-4" />
-                            <span>复制</span>
                           </>
                         )}
                       </button>
@@ -561,30 +655,33 @@ export const TwoFactorAuthSection: React.FC = () => {
                   </div>
                 </div>
               )}
-            </div>
+            </div>}
           </div>
 
           {/* Right Verification and Status Panel */}
-          <div className="lg:col-span-6 space-y-5 p-5 sm:p-6 rounded-2xl bg-slate-50/50 dark:bg-slate-800/30 border border-slate-200/80 dark:border-slate-800">
+          <div className="lg:col-span-6 min-w-0 space-y-5 p-5 sm:p-6 rounded-2xl bg-slate-50/50 dark:bg-slate-800/30 border border-slate-200/80 dark:border-slate-800">
             <div className="space-y-1">
-              <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center justify-between">
-                <span>输入应用程序中的代码：</span>
+              <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 flex flex-wrap gap-2 items-center justify-between">
+                <span>{totpEnabled ? '验证当前应用程序代码：' : '输入应用程序中的代码：'}</span>
                 <span className="flex items-center space-x-1 text-xs font-mono text-indigo-600 dark:text-indigo-400">
                   <Clock className="w-3.5 h-3.5" />
                   <span>{totpSecondsRemaining}s 刷新周期</span>
                 </span>
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                请打开手机验证器应用，将显示的 6 位实时动态验证码填入下方：
+                {totpEnabled
+                  ? '验证通过后，当前会话 5 分钟内可管理恢复码或停用 TOTP。'
+                  : '请打开手机验证器应用，将显示的 6 位实时动态验证码填入下方：'}
               </p>
             </div>
 
             {/* 6 Digit Input Boxes */}
-            <div className="flex items-center justify-between sm:justify-start sm:space-x-3 gap-2" onPaste={handleTotpPaste}>
+            <div className="grid w-full max-w-sm grid-cols-6 gap-2" onPaste={handleTotpPaste}>
               {totpCode.map((digit, idx) => (
                 <input
                   key={idx}
-                  ref={el => (totpInputRefs.current[idx] = el)}
+                  ref={el => { totpInputRefs.current[idx] = el; }}
+                  aria-label={`验证码第 ${idx + 1} 位`}
                   type="text"
                   inputMode="numeric"
                   pattern="[0-9]*"
@@ -592,7 +689,7 @@ export const TwoFactorAuthSection: React.FC = () => {
                   value={digit}
                   onChange={e => handleTotpCodeChange(idx, e.target.value)}
                   onKeyDown={e => handleTotpKeyDown(idx, e)}
-                  className="w-11 h-13 sm:w-12 sm:h-14 text-center text-xl font-bold font-mono bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700 rounded-xl focus:border-indigo-600 dark:focus:border-indigo-500 focus:outline-none text-slate-900 dark:text-slate-100 shadow-sm transition-all"
+                  className="min-w-0 w-full h-13 sm:h-14 text-center text-xl font-bold font-mono bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700 rounded-xl focus:border-indigo-600 dark:focus:border-indigo-500 focus:outline-none text-slate-900 dark:text-slate-100 shadow-sm transition-all"
                 />
               ))}
             </div>
@@ -602,7 +699,7 @@ export const TwoFactorAuthSection: React.FC = () => {
               {!totpEnabled ? (
                 <button
                   type="button"
-                  disabled={isVerifyingTotp}
+                  disabled={isVerifyingTotp || isTotpLoading || !totpSetup}
                   onClick={handleVerifyAndEnableTotp}
                   className="w-full sm:w-auto inline-flex items-center justify-center space-x-2 px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-semibold text-xs sm:text-sm shadow-md shadow-emerald-600/20 transition-all disabled:opacity-50"
                 >
@@ -618,14 +715,24 @@ export const TwoFactorAuthSection: React.FC = () => {
                     </>
                   )}
                 </button>
+              ) : !managementVerificationValid ? (
+                <button
+                  type="button"
+                  disabled={isVerifyingTotp || totpCode.join('').length !== 6}
+                  onClick={handleVerifyTotpForManagement}
+                  className="w-full sm:w-auto inline-flex items-center justify-center space-x-2 px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-semibold text-xs sm:text-sm shadow-md shadow-indigo-600/20 transition-all disabled:opacity-50"
+                >
+                  {isVerifyingTotp ? <RefreshCw className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
+                  <span>{isVerifyingTotp ? '正在校验验证码...' : '验证并开启 5 分钟管理时限'}</span>
+                </button>
               ) : (
                 <div className="space-y-3">
                   <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 flex items-start space-x-2.5 text-xs text-emerald-700 dark:text-emerald-300">
                     <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                     <div>
-                      <div className="font-bold">TOTP 双因子验证处于激活防护中</div>
+                      <div className="font-bold">当前会话验证有效</div>
                       <div className="mt-0.5 text-[11px] opacity-90">
-                        每次登录平台时均需提供 Authenticator 动态验证码。
+                        有效至 {new Date(totpStatus?.verifiedUntilUtc ?? '').toLocaleTimeString()}，到期后需重新验证。
                       </div>
                     </div>
                   </div>
@@ -633,14 +740,16 @@ export const TwoFactorAuthSection: React.FC = () => {
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      onClick={() => setShowBackupCodesModal(true)}
+                      disabled={isVerifyingTotp}
+                      onClick={() => void handleRotateRecoveryCodes()}
                       className="px-4 py-2 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100 rounded-xl text-xs font-semibold transition-all flex items-center space-x-1.5"
                     >
                       <KeyRound className="w-3.5 h-3.5" />
-                      <span>查看备用应急恢复码</span>
+                      <span>重新生成恢复码</span>
                     </button>
                     <button
                       type="button"
+                      disabled={isVerifyingTotp}
                       onClick={handleDisableTotp}
                       className="px-4 py-2 bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 hover:bg-rose-100 rounded-xl text-xs font-semibold transition-all flex items-center space-x-1.5"
                     >
@@ -652,7 +761,7 @@ export const TwoFactorAuthSection: React.FC = () => {
               )}
             </div>
           </div>
-        </div>
+        </div>}
       </div>
 
       {/* ============================================================ */}
@@ -784,7 +893,7 @@ export const TwoFactorAuthSection: React.FC = () => {
         createPortal(
           <div
             className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in"
-            onClick={() => setShowBackupCodesModal(false)}
+            onClick={() => { setShowBackupCodesModal(false); setBackupCodes([]); }}
           >
             <div
               className="relative w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl shadow-2xl p-6 sm:p-7 space-y-5"
@@ -805,7 +914,7 @@ export const TwoFactorAuthSection: React.FC = () => {
                   </div>
                 </div>
                 <button
-                  onClick={() => setShowBackupCodesModal(false)}
+                  onClick={() => { setShowBackupCodesModal(false); setBackupCodes([]); }}
                   className="p-2 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                 >
                   <X className="w-5 h-5" />
@@ -861,7 +970,7 @@ export const TwoFactorAuthSection: React.FC = () => {
                 </div>
 
                 <button
-                  onClick={() => setShowBackupCodesModal(false)}
+                  onClick={() => { setShowBackupCodesModal(false); setBackupCodes([]); }}
                   className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold shadow-md shadow-indigo-600/20 transition-all"
                 >
                   我已妥善保存

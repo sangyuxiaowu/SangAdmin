@@ -13,6 +13,10 @@ import type {
   ResourceDto,
   RoleDto,
   SystemPolicySettings,
+  TwoFactorSetup,
+  TwoFactorSetupCompletion,
+  TwoFactorStatus,
+  TwoFactorVerification,
   UpdateProfileRequest,
   UpdateRoleRequest,
   UpdateUserAuthorizationRequest,
@@ -125,6 +129,11 @@ let authSecuritySettings: AuthSecuritySettings = {
   enableAccountLockout: false,
 };
 let authIpBans: AuthIpBanInfo[] = [];
+let mockTwoFactorEnabled = false;
+let mockRecoveryCodes: string[] = [];
+let mockTwoFactorVerifiedUntil: string | null = null;
+const mockAuthenticatorKey = 'JBSWY3DPEHPK3PXP';
+const mockTwoFactorChallenge = 'mock-two-factor-challenge';
 let systemPolicy: SystemPolicySettings = {
   idleSessionTimeoutMinutes: 15,
   minimumPasswordLength: 12,
@@ -167,6 +176,28 @@ export const mockApi = {
     }
 
     currentUser = user;
+    if (mockTwoFactorEnabled) {
+      return success({
+        requiresTwoFactor: true,
+        challengeToken: mockTwoFactorChallenge,
+        clientPolicy: {
+          idleSessionTimeoutMinutes: systemPolicy.idleSessionTimeoutMinutes,
+          minimumPasswordLength: systemPolicy.minimumPasswordLength,
+        },
+      });
+    }
+    if (systemPolicy.requireTwoFactorAuthentication) {
+      return success({
+        requiresTwoFactorSetup: true,
+        challengeToken: mockTwoFactorChallenge,
+        clientPolicy: {
+          idleSessionTimeoutMinutes: systemPolicy.idleSessionTimeoutMinutes,
+          minimumPasswordLength: systemPolicy.minimumPasswordLength,
+        },
+      });
+    }
+
+    currentUser = user;
 
     return success({
       token: `mock-token-${user.id}`,
@@ -177,6 +208,77 @@ export const mockApi = {
         minimumPasswordLength: systemPolicy.minimumPasswordLength,
       },
     });
+  },
+
+  loginTwoFactor(challengeToken: string, code: string): ApiResponse<LoginResponse> {
+    if (challengeToken !== mockTwoFactorChallenge || !code.trim()) return failure('动态验证码或恢复码无效');
+    const user = currentUser ?? users[0];
+    if (mockRecoveryCodes.includes(code)) mockRecoveryCodes = mockRecoveryCodes.filter(item => item !== code);
+    return success({
+      token: `mock-token-${user.id}`,
+      expiration: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
+      user,
+      clientPolicy: {
+        idleSessionTimeoutMinutes: systemPolicy.idleSessionTimeoutMinutes,
+        minimumPasswordLength: systemPolicy.minimumPasswordLength,
+      },
+    });
+  },
+
+  beginRequiredTwoFactorSetup(_challengeToken: string): ApiResponse<TwoFactorSetup> {
+    const account = currentUser?.email ?? 'admin@sang.cool';
+    return success({ sharedKey: mockAuthenticatorKey, account, authenticatorUri: `otpauth://totp/SangAdmin:${encodeURIComponent(account)}?secret=${mockAuthenticatorKey}&issuer=SangAdmin` });
+  },
+
+  completeRequiredTwoFactorSetup(_challengeToken: string, _code: string): ApiResponse<TwoFactorSetupCompletion> {
+    mockTwoFactorEnabled = true;
+    mockRecoveryCodes = Array.from({ length: 10 }, (_, index) => `DEMO-${String(index + 1).padStart(4, '0')}`);
+    return success({ recoveryCodes: [...mockRecoveryCodes] });
+  },
+
+  getTwoFactorStatus(): ApiResponse<TwoFactorStatus> {
+    return success({
+      enabled: mockTwoFactorEnabled,
+      recoveryCodesRemaining: mockRecoveryCodes.length,
+      verifiedUntilUtc: mockTwoFactorVerifiedUntil && Date.parse(mockTwoFactorVerifiedUntil) > Date.now()
+        ? mockTwoFactorVerifiedUntil
+        : null,
+    });
+  },
+
+  beginTwoFactorSetup(): ApiResponse<TwoFactorSetup> {
+    const account = currentUser?.email ?? 'admin@sang.cool';
+    return success({ sharedKey: mockAuthenticatorKey, account, authenticatorUri: `otpauth://totp/SangAdmin:${encodeURIComponent(account)}?secret=${mockAuthenticatorKey}&issuer=SangAdmin` });
+  },
+
+  verifyTwoFactor(code: string): ApiResponse<TwoFactorVerification> {
+    if (!mockTwoFactorEnabled || !/^\d{6}$/.test(code)) return failure('动态验证码无效');
+    mockTwoFactorVerifiedUntil = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+    return success({ validUntilUtc: mockTwoFactorVerifiedUntil });
+  },
+
+  completeTwoFactorSetup(_code: string): ApiResponse<TwoFactorSetupCompletion> {
+    mockTwoFactorEnabled = true;
+    mockRecoveryCodes = Array.from({ length: 10 }, (_, index) => `DEMO-${String(index + 1).padStart(4, '0')}`);
+    return success({ recoveryCodes: [...mockRecoveryCodes] });
+  },
+
+  disableTwoFactor(): ApiResponse<object> {
+    if (!mockTwoFactorVerifiedUntil || Date.parse(mockTwoFactorVerifiedUntil) <= Date.now()) {
+      return failure('请先验证动态验证码；验证通过后 5 分钟内可执行此操作');
+    }
+    mockTwoFactorEnabled = false;
+    mockRecoveryCodes = [];
+    mockTwoFactorVerifiedUntil = null;
+    return success({});
+  },
+
+  regenerateTwoFactorRecoveryCodes(): ApiResponse<TwoFactorSetupCompletion> {
+    if (!mockTwoFactorVerifiedUntil || Date.parse(mockTwoFactorVerifiedUntil) <= Date.now()) {
+      return failure('请先验证动态验证码；验证通过后 5 分钟内可执行此操作');
+    }
+    mockRecoveryCodes = Array.from({ length: 10 }, (_, index) => `DEMO-${String(index + 11).padStart(4, '0')}`);
+    return success({ recoveryCodes: [...mockRecoveryCodes] });
   },
 
   getProfile(): ApiResponse<UserDto> {

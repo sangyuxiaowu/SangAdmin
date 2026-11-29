@@ -58,10 +58,33 @@ export interface SystemPolicySettings extends ClientSystemPolicy {
 }
 
 export interface LoginResponse {
-  token: string;
-  expiration: string;
-  user: UserDto;
+  token?: string;
+  expiration?: string;
+  user?: UserDto;
   clientPolicy: ClientSystemPolicy;
+  requiresTwoFactor?: boolean;
+  requiresTwoFactorSetup?: boolean;
+  challengeToken?: string | null;
+}
+
+export interface TwoFactorStatus {
+  enabled: boolean;
+  recoveryCodesRemaining: number;
+  verifiedUntilUtc: string | null;
+}
+
+export interface TwoFactorVerification {
+  validUntilUtc: string;
+}
+
+export interface TwoFactorSetup {
+  sharedKey: string;
+  authenticatorUri: string;
+  account: string;
+}
+
+export interface TwoFactorSetupCompletion {
+  recoveryCodes: string[];
 }
 
 export interface UserRoleDto {

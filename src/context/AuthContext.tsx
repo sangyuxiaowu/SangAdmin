@@ -16,7 +16,10 @@ interface AuthContextType {
   isLocked: boolean;
   maintenanceMode: boolean;
   loginError: string;
+  twoFactorChallenge: { token: string; setupRequired: boolean } | null;
   login: (username: string, password: string) => Promise<boolean>;
+  completeTwoFactorLogin: (code: string) => Promise<boolean>;
+  cancelTwoFactorChallenge: () => void;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   logout: () => void;
   switchDemoUser: (userId: string) => void;
@@ -37,6 +40,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [clientPolicy, setClientPolicy] = useState<ClientSystemPolicy | null>(null);
   const [maintenanceMode, setMaintenanceMode] = useState(false);
   const [loginError, setLoginError] = useState('');
+  const [twoFactorChallenge, setTwoFactorChallenge] = useState<AuthContextType['twoFactorChallenge']>(null);
   const { isLocked, resetLock } = useIdleSessionLock(currentUser?.id, clientPolicy?.idleSessionTimeoutMinutes);
 
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>(() => {
@@ -151,8 +155,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = async (accountInput: string, password: string): Promise<boolean> => {
     setLoginError('');
+    setTwoFactorChallenge(null);
     try {
       const result = await api.login({ userName: accountInput.trim(), password });
+      if (result.data.requiresTwoFactor || result.data.requiresTwoFactorSetup) {
+        if (!result.data.challengeToken) throw new Error('登录挑战无效，请重新登录。');
+        setTwoFactorChallenge({
+          token: result.data.challengeToken,
+          setupRequired: Boolean(result.data.requiresTwoFactorSetup),
+        });
+        return true;
+      }
+      if (!result.data.user) throw new Error('登录响应缺少用户信息，请重新登录。');
       setClientPolicy(result.data.clientPolicy);
       resetLock();
       setMaintenanceMode(false);
@@ -162,6 +176,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setLoginError(error instanceof Error ? error.message : '登录失败');
       return false;
     }
+  };
+
+  const completeTwoFactorLogin = async (code: string): Promise<boolean> => {
+    if (!twoFactorChallenge || twoFactorChallenge.setupRequired) return false;
+    setLoginError('');
+    try {
+      const result = await api.loginTwoFactor(twoFactorChallenge.token, code);
+      if (!result.data.user) throw new Error('登录响应缺少用户信息，请重新登录。');
+      setTwoFactorChallenge(null);
+      setClientPolicy(result.data.clientPolicy);
+      resetLock();
+      setMaintenanceMode(false);
+      applyCurrentUser(result.data.user);
+      return true;
+    } catch (error) {
+      setLoginError(error instanceof Error ? error.message : '双因素验证失败');
+      return false;
+    }
+  };
+
+  const cancelTwoFactorChallenge = () => {
+    setTwoFactorChallenge(null);
+    setLoginError('');
   };
 
   const logout = () => {
@@ -174,6 +211,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setClientPolicy(null);
     resetLock();
     setLoginError('');
+    setTwoFactorChallenge(null);
   };
 
   const changePassword = async (currentPassword: string, newPassword: string) => {
@@ -249,7 +287,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isLocked,
         maintenanceMode,
         loginError,
+        twoFactorChallenge,
         login,
+        completeTwoFactorLogin,
+        cancelTwoFactorChallenge,
         changePassword,
         logout,
         switchDemoUser,

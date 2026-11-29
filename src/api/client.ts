@@ -1,4 +1,4 @@
-import type { ApiResponse, AuthAuditLogItem, AuthAuditLogQueryParameters, AuthIpBanInfo, AuthSecuritySettings, BanIpRequest, CreateRoleRequest, CreateUserRequest, LoginRequest, LoginResponse, PagedResponse, ResourceDto, RoleDto, SystemPolicySettings, UpdateProfileRequest, UpdateRoleRequest, UpdateUserAuthorizationRequest, UpdateUserRequest, UpdateUserStatusRequest, UserDto, UserQueryParameters } from './contracts';
+import type { ApiResponse, AuthAuditLogItem, AuthAuditLogQueryParameters, AuthIpBanInfo, AuthSecuritySettings, BanIpRequest, CreateRoleRequest, CreateUserRequest, LoginRequest, LoginResponse, PagedResponse, ResourceDto, RoleDto, SystemPolicySettings, TwoFactorSetup, TwoFactorSetupCompletion, TwoFactorStatus, TwoFactorVerification, UpdateProfileRequest, UpdateRoleRequest, UpdateUserAuthorizationRequest, UpdateUserRequest, UpdateUserStatusRequest, UserDto, UserQueryParameters } from './contracts';
 import { clearClientPolicy, isClientPolicy, saveClientPolicy } from './sessionPolicy';
 
 const accessTokenKey = 'sang_access_token';
@@ -8,6 +8,17 @@ let maintenanceActive = false;
 
 export const authSessionExpiredEvent = 'sang:auth-session-expired';
 export const systemMaintenanceEvent = 'sang:system-maintenance';
+
+const acceptLoginResponse = (data: LoginResponse) => {
+  if (!data.token || !data.user) return;
+  if (!isClientPolicy(data.clientPolicy)) {
+    throw new Error('登录响应缺少有效客户端策略，请更新服务后重新登录。');
+  }
+  localStorage.setItem(accessTokenKey, data.token);
+  saveClientPolicy(data.user.id, data.clientPolicy);
+  isSessionExpirationPending = false;
+  maintenanceActive = false;
+};
 
 export class ApiError extends Error {
   readonly status: number;
@@ -117,16 +128,78 @@ export const api = {
       }
       throw new Error(result.msg || '登录失败');
     }
-    if (result.code === 0) {
-      if (!isClientPolicy(result.data.clientPolicy)) {
-        throw new Error('登录响应缺少有效客户端策略，请更新服务后重新登录。');
-      }
-      localStorage.setItem(accessTokenKey, result.data.token);
-      saveClientPolicy(result.data.user.id, result.data.clientPolicy);
-      isSessionExpirationPending = false;
-      maintenanceActive = false;
-    }
+    if (result.code === 0) acceptLoginResponse(result.data);
     return result;
+  },
+
+  async loginTwoFactor(challengeToken: string, code: string): Promise<ApiResponse<LoginResponse>> {
+    const result = isMockMode
+      ? (await import('./mockApi')).mockApi.loginTwoFactor(challengeToken, code)
+      : await request<LoginResponse>('/api/auth/login/two-factor', {
+          method: 'POST',
+          body: JSON.stringify({ challengeToken, code }),
+        }, false);
+    if (result.code !== 0) throw new Error(result.msg || '双因素验证失败');
+    acceptLoginResponse(result.data);
+    return result;
+  },
+
+  async beginRequiredTwoFactorSetup(challengeToken: string): Promise<ApiResponse<TwoFactorSetup>> {
+    return isMockMode
+      ? (await import('./mockApi')).mockApi.beginRequiredTwoFactorSetup(challengeToken)
+      : request<TwoFactorSetup>('/api/auth/login/two-factor/setup', {
+          method: 'POST', body: JSON.stringify({ challengeToken }),
+        }, false);
+  },
+
+  async completeRequiredTwoFactorSetup(challengeToken: string, code: string): Promise<ApiResponse<TwoFactorSetupCompletion>> {
+    return isMockMode
+      ? (await import('./mockApi')).mockApi.completeRequiredTwoFactorSetup(challengeToken, code)
+      : request<TwoFactorSetupCompletion>('/api/auth/login/two-factor/setup/verify', {
+          method: 'POST', body: JSON.stringify({ challengeToken, code }),
+        }, false);
+  },
+
+  async getTwoFactorStatus(): Promise<ApiResponse<TwoFactorStatus>> {
+    return isMockMode
+      ? (await import('./mockApi')).mockApi.getTwoFactorStatus()
+      : request<TwoFactorStatus>('/api/auth/two-factor');
+  },
+
+  async beginTwoFactorSetup(): Promise<ApiResponse<TwoFactorSetup>> {
+    return isMockMode
+      ? (await import('./mockApi')).mockApi.beginTwoFactorSetup()
+      : request<TwoFactorSetup>('/api/auth/two-factor/setup', {
+          method: 'POST', body: JSON.stringify({}),
+        });
+  },
+
+  async completeTwoFactorSetup(code: string): Promise<ApiResponse<TwoFactorSetupCompletion>> {
+    return isMockMode
+      ? (await import('./mockApi')).mockApi.completeTwoFactorSetup(code)
+      : request<TwoFactorSetupCompletion>('/api/auth/two-factor/setup/verify', {
+          method: 'POST', body: JSON.stringify({ code }),
+        });
+  },
+
+  async verifyTwoFactor(code: string): Promise<ApiResponse<TwoFactorVerification>> {
+    return isMockMode
+      ? (await import('./mockApi')).mockApi.verifyTwoFactor(code)
+      : request<TwoFactorVerification>('/api/auth/two-factor/verify', {
+          method: 'POST', body: JSON.stringify({ code }),
+        });
+  },
+
+  async disableTwoFactor(): Promise<ApiResponse<object>> {
+    return isMockMode
+      ? (await import('./mockApi')).mockApi.disableTwoFactor()
+      : request<object>('/api/auth/two-factor/disable', { method: 'POST', body: JSON.stringify({}) });
+  },
+
+  async regenerateTwoFactorRecoveryCodes(): Promise<ApiResponse<TwoFactorSetupCompletion>> {
+    return isMockMode
+      ? (await import('./mockApi')).mockApi.regenerateTwoFactorRecoveryCodes()
+      : request<TwoFactorSetupCompletion>('/api/auth/two-factor/recovery-codes', { method: 'POST', body: JSON.stringify({}) });
   },
 
   async queryUsers(params?: UserQueryParameters): Promise<ApiResponse<PagedResponse<UserDto>>> {
