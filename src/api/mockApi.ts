@@ -5,11 +5,16 @@ import type {
   AuthIpBanInfo,
   AuthSecuritySettings,
   BanIpRequest,
+  CompletePasskeyAssertion,
+  CompletePasskeyRegistration,
   CreateRoleRequest,
   CreateUserRequest,
   LoginRequest,
   LoginResponse,
   PagedResponse,
+  PasskeyAssertionOptions,
+  PasskeyItem,
+  PasskeyRegistrationOptions,
   ResourceDto,
   RoleDto,
   SystemPolicySettings,
@@ -134,6 +139,11 @@ let mockRecoveryCodes: string[] = [];
 let mockTwoFactorVerifiedUntil: string | null = null;
 const mockAuthenticatorKey = 'JBSWY3DPEHPK3PXP';
 const mockTwoFactorChallenge = 'mock-two-factor-challenge';
+let mockPasskeys: PasskeyItem[] = [];
+const mockRegistrationTypes = new Map<string, PasskeyItem['type']>();
+const toBase64Url = (bytes: Uint8Array) => btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(''))
+  .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+const createMockChallenge = () => toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
 let systemPolicy: SystemPolicySettings = {
   idleSessionTimeoutMinutes: 15,
   minimumPasswordLength: 12,
@@ -176,10 +186,14 @@ export const mockApi = {
     }
 
     currentUser = user;
-    if (mockTwoFactorEnabled) {
+    if (mockTwoFactorEnabled || mockPasskeys.length > 0) {
       return success({
         requiresTwoFactor: true,
         challengeToken: mockTwoFactorChallenge,
+        availableTwoFactorMethods: [
+          ...(mockTwoFactorEnabled ? ['totp' as const] : []),
+          ...(mockPasskeys.length > 0 ? ['passkey' as const] : []),
+        ],
         clientPolicy: {
           idleSessionTimeoutMinutes: systemPolicy.idleSessionTimeoutMinutes,
           minimumPasswordLength: systemPolicy.minimumPasswordLength,
@@ -279,6 +293,97 @@ export const mockApi = {
     }
     mockRecoveryCodes = Array.from({ length: 10 }, (_, index) => `DEMO-${String(index + 11).padStart(4, '0')}`);
     return success({ recoveryCodes: [...mockRecoveryCodes] });
+  },
+
+  getPasskeys(): ApiResponse<PasskeyItem[]> {
+    return success(mockPasskeys.map(passkey => ({ ...passkey })));
+  },
+
+  createPasskeyRegistrationOptions(authenticatorType: PasskeyItem['type']): ApiResponse<PasskeyRegistrationOptions> {
+    const challengeToken = createMockChallenge();
+    const user = currentUser ?? users[0];
+    mockRegistrationTypes.set(challengeToken, authenticatorType);
+    return success({
+      challengeToken,
+      options: {
+        rp: { id: window.location.hostname, name: 'SangAdmin' },
+        user: {
+          id: toBase64Url(new TextEncoder().encode(user.id)),
+          name: user.userName,
+          displayName: user.nickname || user.userName,
+        },
+        challenge: createMockChallenge(),
+        pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+        timeout: 60000,
+        excludeCredentials: mockPasskeys.map(passkey => ({ id: passkey.credentialId, type: 'public-key' })),
+        authenticatorSelection: {
+          authenticatorAttachment: authenticatorType === 'platform' ? 'platform' : 'cross-platform',
+          residentKey: 'required',
+          requireResidentKey: true,
+          userVerification: 'required',
+        },
+        attestation: 'none',
+      },
+    });
+  },
+
+  completePasskeyRegistration(request: CompletePasskeyRegistration): ApiResponse<PasskeyItem> {
+    const passkey: PasskeyItem = {
+      id: ulid(),
+      name: request.name,
+      type: mockRegistrationTypes.get(request.challengeToken) ?? 'platform',
+      credentialId: request.response.id,
+      aaguid: '00000000-0000-0000-0000-000000000000',
+      createdAt: new Date().toISOString(),
+      lastUsedAt: null,
+      isBackupEligible: false,
+      isBackedUp: false,
+    };
+    mockRegistrationTypes.delete(request.challengeToken);
+    mockPasskeys = [passkey, ...mockPasskeys.filter(item => item.credentialId !== passkey.credentialId)];
+    return success(passkey);
+  },
+
+  renamePasskey(id: string, name: string): ApiResponse<PasskeyItem> {
+    const passkey = mockPasskeys.find(item => item.id === id);
+    if (!passkey) return failure('Passkey 凭据不存在');
+    passkey.name = name;
+    return success({ ...passkey });
+  },
+
+  deletePasskey(id: string): ApiResponse<object> {
+    mockPasskeys = mockPasskeys.filter(item => item.id !== id);
+    return success({});
+  },
+
+  createPasskeyAssertionOptions(_loginChallengeToken?: string): ApiResponse<PasskeyAssertionOptions> {
+    return success({
+      challengeToken: createMockChallenge(),
+      options: {
+        challenge: createMockChallenge(),
+        rpId: window.location.hostname,
+        timeout: 60000,
+        userVerification: 'required',
+        allowCredentials: mockPasskeys.map(passkey => ({ id: passkey.credentialId, type: 'public-key' })),
+      },
+    });
+  },
+
+  completePasskeyAssertion(request: CompletePasskeyAssertion): ApiResponse<LoginResponse> {
+    const user = currentUser ?? users[0];
+    currentUser = user;
+    mockPasskeys = mockPasskeys.map(passkey => passkey.credentialId === request.response.id
+      ? { ...passkey, lastUsedAt: new Date().toISOString() }
+      : passkey);
+    return success({
+      token: `mock-token-${user.id}`,
+      expiration: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
+      user,
+      clientPolicy: {
+        idleSessionTimeoutMinutes: systemPolicy.idleSessionTimeoutMinutes,
+        minimumPasswordLength: systemPolicy.minimumPasswordLength,
+      },
+    });
   },
 
   getProfile(): ApiResponse<UserDto> {

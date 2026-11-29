@@ -1,3 +1,10 @@
+import type {
+  AuthenticationResponseJSON,
+  PublicKeyCredentialCreationOptionsJSON,
+  PublicKeyCredentialRequestOptionsJSON,
+  RegistrationResponseJSON,
+} from '@simplewebauthn/browser';
+
 export interface ApiResponse<T> {
   code: number;
   msg: string;
@@ -57,6 +64,8 @@ export interface SystemPolicySettings extends ClientSystemPolicy {
   maintenanceMode: boolean;
 }
 
+export type TwoFactorMethod = 'totp' | 'passkey';
+
 export interface LoginResponse {
   token?: string;
   expiration?: string;
@@ -65,6 +74,41 @@ export interface LoginResponse {
   requiresTwoFactor?: boolean;
   requiresTwoFactorSetup?: boolean;
   challengeToken?: string | null;
+  availableTwoFactorMethods?: TwoFactorMethod[];
+}
+
+export interface PasskeyItem {
+  id: string;
+  name: string;
+  type: 'platform' | 'security_key';
+  credentialId: string;
+  aaguid: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+  isBackupEligible: boolean;
+  isBackedUp: boolean;
+}
+
+export interface PasskeyRegistrationOptions {
+  challengeToken: string;
+  options: PublicKeyCredentialCreationOptionsJSON;
+}
+
+export interface PasskeyAssertionOptions {
+  challengeToken: string;
+  options: PublicKeyCredentialRequestOptionsJSON;
+}
+
+export interface CompletePasskeyRegistration {
+  challengeToken: string;
+  name: string;
+  response: RegistrationResponseJSON;
+}
+
+export interface CompletePasskeyAssertion {
+  challengeToken: string;
+  loginChallengeToken?: string;
+  response: AuthenticationResponseJSON;
 }
 
 export interface TwoFactorStatus {

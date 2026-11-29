@@ -1,4 +1,11 @@
-import type { ApiResponse, AuthAuditLogItem, AuthAuditLogQueryParameters, AuthIpBanInfo, AuthSecuritySettings, BanIpRequest, CreateRoleRequest, CreateUserRequest, LoginRequest, LoginResponse, PagedResponse, ResourceDto, RoleDto, SystemPolicySettings, TwoFactorSetup, TwoFactorSetupCompletion, TwoFactorStatus, TwoFactorVerification, UpdateProfileRequest, UpdateRoleRequest, UpdateUserAuthorizationRequest, UpdateUserRequest, UpdateUserStatusRequest, UserDto, UserQueryParameters } from './contracts';
+import type {
+  ApiResponse, AuthAuditLogItem, AuthAuditLogQueryParameters, AuthIpBanInfo, AuthSecuritySettings,
+  BanIpRequest, CompletePasskeyAssertion, CompletePasskeyRegistration, CreateRoleRequest, CreateUserRequest,
+  LoginRequest, LoginResponse, PagedResponse, PasskeyAssertionOptions, PasskeyItem, PasskeyRegistrationOptions,
+  ResourceDto, RoleDto, SystemPolicySettings, TwoFactorSetup, TwoFactorSetupCompletion, TwoFactorStatus,
+  TwoFactorVerification, UpdateProfileRequest, UpdateRoleRequest, UpdateUserAuthorizationRequest,
+  UpdateUserRequest, UpdateUserStatusRequest, UserDto, UserQueryParameters,
+} from './contracts';
 import { clearClientPolicy, isClientPolicy, saveClientPolicy } from './sessionPolicy';
 
 const accessTokenKey = 'sang_access_token';
@@ -62,7 +69,8 @@ const getErrorMessage = (response: ErrorResponse, status: number) => {
 const request = async <T>(path: string, init?: RequestInit, handleUnauthorized = true): Promise<ApiResponse<T>> => {
   const token = getAccessToken();
   const method = init?.method?.toUpperCase() ?? 'GET';
-  if (maintenanceActive && token && path !== '/api/auth/login' && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+  const isLoginFlow = path === '/api/auth/login' || path.startsWith('/api/auth/passkeys/assertion/');
+  if (maintenanceActive && token && !isLoginFlow && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
     throw new ApiError('系统正在维护，请稍后再试', 503, true);
   }
   const response = await fetch(path, {
@@ -200,6 +208,59 @@ export const api = {
     return isMockMode
       ? (await import('./mockApi')).mockApi.regenerateTwoFactorRecoveryCodes()
       : request<TwoFactorSetupCompletion>('/api/auth/two-factor/recovery-codes', { method: 'POST', body: JSON.stringify({}) });
+  },
+
+  async getPasskeys(): Promise<ApiResponse<PasskeyItem[]>> {
+    return isMockMode
+      ? (await import('./mockApi')).mockApi.getPasskeys()
+      : request<PasskeyItem[]>('/api/auth/passkeys');
+  },
+
+  async createPasskeyRegistrationOptions(authenticatorType: PasskeyItem['type']): Promise<ApiResponse<PasskeyRegistrationOptions>> {
+    return isMockMode
+      ? (await import('./mockApi')).mockApi.createPasskeyRegistrationOptions(authenticatorType)
+      : request<PasskeyRegistrationOptions>('/api/auth/passkeys/registration/options', {
+          method: 'POST', body: JSON.stringify({ authenticatorType }),
+        });
+  },
+
+  async completePasskeyRegistration(requestBody: CompletePasskeyRegistration): Promise<ApiResponse<PasskeyItem>> {
+    return isMockMode
+      ? (await import('./mockApi')).mockApi.completePasskeyRegistration(requestBody)
+      : request<PasskeyItem>('/api/auth/passkeys/registration/complete', {
+          method: 'POST', body: JSON.stringify(requestBody),
+        });
+  },
+
+  async renamePasskey(id: string, name: string): Promise<ApiResponse<PasskeyItem>> {
+    return isMockMode
+      ? (await import('./mockApi')).mockApi.renamePasskey(id, name)
+      : request<PasskeyItem>(`/api/auth/passkeys/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) });
+  },
+
+  async deletePasskey(id: string): Promise<ApiResponse<object>> {
+    return isMockMode
+      ? (await import('./mockApi')).mockApi.deletePasskey(id)
+      : request<object>(`/api/auth/passkeys/${id}`, { method: 'DELETE' });
+  },
+
+  async createPasskeyAssertionOptions(loginChallengeToken?: string): Promise<ApiResponse<PasskeyAssertionOptions>> {
+    return isMockMode
+      ? (await import('./mockApi')).mockApi.createPasskeyAssertionOptions(loginChallengeToken)
+      : request<PasskeyAssertionOptions>('/api/auth/passkeys/assertion/options', {
+          method: 'POST', body: JSON.stringify({ loginChallengeToken }),
+        }, false);
+  },
+
+  async completePasskeyAssertion(requestBody: CompletePasskeyAssertion): Promise<ApiResponse<LoginResponse>> {
+    const result = isMockMode
+      ? (await import('./mockApi')).mockApi.completePasskeyAssertion(requestBody)
+      : await request<LoginResponse>('/api/auth/passkeys/assertion/complete', {
+          method: 'POST', body: JSON.stringify(requestBody),
+        }, false);
+    if (result.code !== 0) throw new Error(result.msg || 'Passkey 验证失败');
+    acceptLoginResponse(result.data);
+    return result;
   },
 
   async queryUsers(params?: UserQueryParameters): Promise<ApiResponse<PagedResponse<UserDto>>> {

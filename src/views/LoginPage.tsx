@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
+import { browserSupportsWebAuthn, startAuthentication } from '@simplewebauthn/browser';
 import {
   Sparkles,
   Lock,
+  Fingerprint,
   User as UserIcon,
   Eye,
   EyeOff,
@@ -17,9 +19,10 @@ import { useAuth } from '../context/AuthContext';
 import { api } from '../api/client';
 import { useTheme } from '../context/ThemeContext';
 import { MaintenanceNotice } from '../components/common/MaintenanceNotice';
+import { getPasskeyErrorMessage } from '../utils/passkey';
 
 export const LoginPage: React.FC = () => {
-  const { login, loginError, maintenanceMode, twoFactorChallenge, completeTwoFactorLogin, cancelTwoFactorChallenge } = useAuth();
+  const { login, loginError, maintenanceMode, twoFactorChallenge, completeTwoFactorLogin, completePasskeyLogin, cancelTwoFactorChallenge } = useAuth();
   const { toggleTheme, effectiveTheme } = useTheme();
   const isMockMode = import.meta.env.MODE === 'mock';
 
@@ -31,6 +34,9 @@ export const LoginPage: React.FC = () => {
   const [verificationCode, setVerificationCode] = useState('');
   const [setup, setSetup] = useState<{ authenticatorUri: string; sharedKey: string } | null>(null);
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
+  const isWebAuthnSupported = browserSupportsWebAuthn();
+  const canUseTotp = twoFactorChallenge?.availableMethods.includes('totp') ?? false;
+  const canUsePasskey = isWebAuthnSupported && (twoFactorChallenge?.availableMethods.includes('passkey') ?? false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -71,6 +77,22 @@ export const LoginPage: React.FC = () => {
       if (!success) setError(loginError || '动态验证码或恢复码无效');
     } catch (verificationError) {
       setError(verificationError instanceof Error ? verificationError.message : '双因素验证失败');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handlePasskeyLogin = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const options = await api.createPasskeyAssertionOptions(
+        twoFactorChallenge && !twoFactorChallenge.setupRequired ? twoFactorChallenge.token : undefined,
+      );
+      const response = await startAuthentication({ optionsJSON: options.data.options });
+      await completePasskeyLogin(options.data.challengeToken, response);
+    } catch (passkeyError) {
+      setError(getPasskeyErrorMessage(passkeyError));
     } finally {
       setLoading(false);
     }
@@ -171,10 +193,33 @@ export const LoginPage: React.FC = () => {
           </form>
         ) : twoFactorChallenge ? (
           <form onSubmit={handleTwoFactorSubmit} className="space-y-4">
-            <div className="space-y-2 text-center"><ShieldCheck className="mx-auto h-8 w-8 text-emerald-600" /><h2 className="text-lg font-bold">双因素验证</h2><p className="text-xs text-slate-500">请输入验证器中的 6 位代码，或输入一次性恢复码。</p></div>
+            <div className="space-y-2 text-center">
+              <ShieldCheck className="mx-auto h-8 w-8 text-emerald-600" />
+              <h2 className="text-lg font-bold">双因素验证</h2>
+              <p className="text-xs text-slate-500">
+                {canUseTotp && canUsePasskey
+                  ? '请选择动态验证码、恢复码或 Passkey 完成验证。'
+                  : canUsePasskey
+                    ? '请使用已绑定的 Passkey 完成本次登录验证。'
+                    : '请输入验证器中的 6 位代码，或输入一次性恢复码。'}
+              </p>
+            </div>
             {(error || loginError) && <div role="alert" className="text-xs text-rose-600">{loginError || error}</div>}
-            <input autoFocus required autoComplete="one-time-code" value={verificationCode} onChange={event => setVerificationCode(event.target.value)} placeholder="动态验证码或恢复码" className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-center font-mono text-lg dark:border-slate-800 dark:bg-slate-950" />
-            <button type="submit" disabled={loading || !verificationCode.trim()} className="w-full rounded-xl bg-emerald-600 py-3 text-sm font-semibold text-white disabled:opacity-50">{loading ? '正在验证...' : '验证并登录'}</button>
+            {canUseTotp && (
+              <>
+                <input autoFocus required autoComplete="one-time-code" value={verificationCode} onChange={event => setVerificationCode(event.target.value)} placeholder="动态验证码或恢复码" className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-center font-mono text-lg dark:border-slate-800 dark:bg-slate-950" />
+                <button type="submit" disabled={loading || !verificationCode.trim()} className="w-full rounded-xl bg-emerald-600 py-3 text-sm font-semibold text-white disabled:opacity-50">{loading ? '正在验证...' : '验证并登录'}</button>
+              </>
+            )}
+            {canUseTotp && canUsePasskey && (
+              <div className="flex items-center gap-3 text-[11px] text-slate-400"><span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" /><span>或</span><span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" /></div>
+            )}
+            {canUsePasskey && (
+              <button type="button" onClick={() => void handlePasskeyLogin()} disabled={loading} className="flex w-full items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 py-3 text-sm font-semibold text-indigo-700 transition-colors hover:bg-indigo-100 disabled:opacity-50 dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-300">
+                <Fingerprint className={`h-5 w-5 ${loading ? 'animate-pulse' : ''}`} />
+                <span>{loading ? '正在等待认证器...' : '使用 Passkey 验证'}</span>
+              </button>
+            )}
             <button type="button" onClick={() => { cancelTwoFactorChallenge(); setVerificationCode(''); setError(''); }} className="w-full py-2 text-xs text-slate-500">返回账号密码登录</button>
           </form>
         ) : (
@@ -254,6 +299,22 @@ export const LoginPage: React.FC = () => {
                 <ArrowRight className="w-4 h-4" />
               </>
             )}
+          </button>
+
+          <div className="flex items-center gap-3 py-1 text-[11px] text-slate-400">
+            <span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+            <span>免密码安全登录</span>
+            <span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+          </div>
+          <button
+            type="button"
+            onClick={() => void handlePasskeyLogin()}
+            disabled={loading || !isWebAuthnSupported}
+            title={isWebAuthnSupported ? '使用已绑定的 Passkey 登录' : '当前浏览器不支持 WebAuthn'}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 py-3 text-sm font-semibold text-indigo-700 transition-colors hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-950"
+          >
+            <Fingerprint className={`h-5 w-5 ${loading ? 'animate-pulse' : ''}`} />
+            <span>{loading ? '正在等待认证器...' : '使用 Passkey 登录'}</span>
           </button>
         </form>
         )}

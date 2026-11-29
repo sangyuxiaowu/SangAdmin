@@ -1,10 +1,11 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import type { AuthenticationResponseJSON } from '@simplewebauthn/browser';
 import type { User, PermissionCode, ActivityLog } from '../types';
 import { usePermissions } from './PermissionContext';
 import { useModal } from './ModalContext';
 import { MOCK_ACTIVITY_LOGS } from '$mock';
 import { api, authSessionExpiredEvent, systemMaintenanceEvent, clearAccessToken, getAccessToken } from '../api/client';
-import type { ClientSystemPolicy, UserDto } from '../api/contracts';
+import type { ClientSystemPolicy, LoginResponse, TwoFactorMethod, UserDto } from '../api/contracts';
 import { readClientPolicy } from '../api/sessionPolicy';
 import { useIdleSessionLock } from './useIdleSessionLock';
 import { DEFAULT_AVATAR } from '../utils';
@@ -16,9 +17,10 @@ interface AuthContextType {
   isLocked: boolean;
   maintenanceMode: boolean;
   loginError: string;
-  twoFactorChallenge: { token: string; setupRequired: boolean } | null;
+  twoFactorChallenge: { token: string; setupRequired: boolean; availableMethods: TwoFactorMethod[] } | null;
   login: (username: string, password: string) => Promise<boolean>;
   completeTwoFactorLogin: (code: string) => Promise<boolean>;
+  completePasskeyLogin: (challengeToken: string, response: AuthenticationResponseJSON) => Promise<boolean>;
   cancelTwoFactorChallenge: () => void;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   logout: () => void;
@@ -129,6 +131,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   };
 
+  const acceptAuthenticatedLogin = (data: LoginResponse) => {
+    if (!data.user) throw new Error('登录响应缺少用户信息，请重新登录。');
+    setTwoFactorChallenge(null);
+    setClientPolicy(data.clientPolicy);
+    resetLock();
+    setMaintenanceMode(false);
+    applyCurrentUser(data.user);
+  };
+
   useEffect(() => {
     const token = getAccessToken();
     if (!token) return;
@@ -163,14 +174,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setTwoFactorChallenge({
           token: result.data.challengeToken,
           setupRequired: Boolean(result.data.requiresTwoFactorSetup),
+          availableMethods: result.data.availableTwoFactorMethods ?? [],
         });
         return true;
       }
-      if (!result.data.user) throw new Error('登录响应缺少用户信息，请重新登录。');
-      setClientPolicy(result.data.clientPolicy);
-      resetLock();
-      setMaintenanceMode(false);
-      applyCurrentUser(result.data.user);
+      acceptAuthenticatedLogin(result.data);
       return true;
     } catch (error) {
       setLoginError(error instanceof Error ? error.message : '登录失败');
@@ -183,15 +191,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setLoginError('');
     try {
       const result = await api.loginTwoFactor(twoFactorChallenge.token, code);
-      if (!result.data.user) throw new Error('登录响应缺少用户信息，请重新登录。');
-      setTwoFactorChallenge(null);
-      setClientPolicy(result.data.clientPolicy);
-      resetLock();
-      setMaintenanceMode(false);
-      applyCurrentUser(result.data.user);
+      acceptAuthenticatedLogin(result.data);
       return true;
     } catch (error) {
       setLoginError(error instanceof Error ? error.message : '双因素验证失败');
+      return false;
+    }
+  };
+
+  const completePasskeyLogin = async (
+    challengeToken: string,
+    response: AuthenticationResponseJSON,
+  ): Promise<boolean> => {
+    setLoginError('');
+    try {
+      const result = await api.completePasskeyAssertion({
+        challengeToken,
+        loginChallengeToken: twoFactorChallenge && !twoFactorChallenge.setupRequired
+          ? twoFactorChallenge.token
+          : undefined,
+        response,
+      });
+      acceptAuthenticatedLogin(result.data);
+      return true;
+    } catch (error) {
+      setLoginError(error instanceof Error ? error.message : 'Passkey 验证失败');
       return false;
     }
   };
@@ -290,6 +314,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         twoFactorChallenge,
         login,
         completeTwoFactorLogin,
+        completePasskeyLogin,
         cancelTwoFactorChallenge,
         changePassword,
         logout,

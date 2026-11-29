@@ -3,8 +3,6 @@ import { createPortal } from 'react-dom';
 import {
   KeyRound,
   Fingerprint,
-  Smartphone,
-  Laptop,
   ShieldCheck,
   QrCode,
   Copy,
@@ -23,20 +21,12 @@ import {
   X
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
+import { browserSupportsWebAuthn, startRegistration } from '@simplewebauthn/browser';
 import { useAuth } from '../../../context/AuthContext';
 import { useModal } from '../../../context/ModalContext';
 import { api } from '../../../api/client';
-import type { TwoFactorSetup, TwoFactorStatus } from '../../../api/contracts';
-
-export interface PasskeyItem {
-  id: string;
-  name: string;
-  type: 'touch_id' | 'face_id' | 'security_key' | 'pin';
-  credentialId: string;
-  aaguid: string;
-  createdAt: string;
-  lastUsed: string;
-}
+import type { PasskeyItem, TwoFactorSetup, TwoFactorStatus } from '../../../api/contracts';
+import { formatPasskeyDate, getPasskeyErrorMessage } from '../../../utils/passkey';
 
 const TotpQrCodeSvg: React.FC<{ value: string; size?: number }> = ({ value, size = 180 }) => {
   return (
@@ -54,8 +44,12 @@ export const TwoFactorAuthSection: React.FC = () => {
   const [passkeys, setPasskeys] = useState<PasskeyItem[]>([]);
   const [isAddPasskeyModalOpen, setIsAddPasskeyModalOpen] = useState(false);
   const [newPasskeyName, setNewPasskeyName] = useState('');
-  const [newPasskeyType, setNewPasskeyType] = useState<PasskeyItem['type']>('touch_id');
+  const [newPasskeyType, setNewPasskeyType] = useState<PasskeyItem['type']>('platform');
   const [isPasskeyRegistering, setIsPasskeyRegistering] = useState(false);
+  const [isPasskeyLoading, setIsPasskeyLoading] = useState(true);
+  const [isPasskeySaving, setIsPasskeySaving] = useState(false);
+  const [passkeyError, setPasskeyError] = useState('');
+  const isWebAuthnSupported = browserSupportsWebAuthn();
 
   // Edit Passkey Name
   const [editingPasskeyId, setEditingPasskeyId] = useState<string | null>(null);
@@ -103,6 +97,17 @@ export const TwoFactorAuthSection: React.FC = () => {
     return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    void api.getPasskeys()
+      .then(response => { if (active) setPasskeys(response.data); })
+      .catch(loadError => {
+        if (active) setPasskeyError(loadError instanceof Error ? loadError.message : '无法读取 Passkey 列表');
+      })
+      .finally(() => { if (active) setIsPasskeyLoading(false); });
+    return () => { active = false; };
+  }, []);
+
   const handleToggleTotpDetails = async () => {
     if (showTotpDetails) {
       setShowTotpDetails(false);
@@ -126,78 +131,79 @@ export const TwoFactorAuthSection: React.FC = () => {
 
   // ---------------- Handlers for Passkey ----------------
   const handleOpenAddPasskey = () => {
+    if (!isWebAuthnSupported) {
+      showAlert({ title: '浏览器不支持', message: '请使用支持 WebAuthn 的现代浏览器，并通过 HTTPS 或 localhost 访问。', type: 'warning' });
+      return;
+    }
     setNewPasskeyName('');
-    setNewPasskeyType('touch_id');
+    setNewPasskeyType('platform');
+    setPasskeyError('');
     setIsPasskeyRegistering(false);
     setIsAddPasskeyModalOpen(true);
   };
 
-  const handleRegisterPasskey = () => {
-    const finalName =
-      newPasskeyName.trim() ||
-      (newPasskeyType === 'touch_id'
-        ? 'MacBook Touch ID'
-        : newPasskeyType === 'face_id'
-        ? 'iPhone Face ID'
-        : newPasskeyType === 'security_key'
-        ? 'YubiKey 5C NFC'
-        : 'Windows Hello PIN');
-
+  const handleRegisterPasskey = async () => {
+    const finalName = newPasskeyName.trim() || (newPasskeyType === 'platform' ? '本机 Passkey' : '外部安全密钥');
     setIsPasskeyRegistering(true);
-
-    setTimeout(() => {
-      const newKey: PasskeyItem = {
-        id: `pk_${Date.now()}`,
+    setPasskeyError('');
+    try {
+      const options = await api.createPasskeyRegistrationOptions(newPasskeyType);
+      const response = await startRegistration({ optionsJSON: options.data.options });
+      const completed = await api.completePasskeyRegistration({
+        challengeToken: options.data.challengeToken,
         name: finalName,
-        type: newPasskeyType,
-        credentialId: `cred_${Math.random().toString(36).substring(2, 12)}`,
-        aaguid: '00000000-0000-0000-0000-000000000000',
-        createdAt: new Date().toISOString().replace('T', ' ').substring(0, 16),
-        lastUsed: '刚刚'
-      };
-
-      setPasskeys(prev => [newKey, ...prev]);
-      setIsPasskeyRegistering(false);
+        response,
+      });
+      setPasskeys(previous => [completed.data, ...previous]);
       setIsAddPasskeyModalOpen(false);
-
       addActivityLog('添加 Passkey', `成功绑定了 Passkey 凭据「${finalName}」`, 'success');
       showAlert({
         title: 'Passkey 绑定成功',
         message: `凭据「${finalName}」已成功添加到您的账号，可用于无密码快速登录与 2FA 验证。`,
         type: 'success'
       });
-    }, 1200);
+    } catch (error) {
+      setPasskeyError(getPasskeyErrorMessage(error));
+    } finally {
+      setIsPasskeyRegistering(false);
+    }
   };
 
   const handleDeletePasskey = (item: PasskeyItem) => {
     showConfirm({
       title: '删除 Passkey 凭据',
-      message: `确定要移除 Passkey 凭据「${item.name}」吗？移除后该设备将无法再使用生物识别或硬件密钥登录。`,
+      message: `确定要移除 Passkey 凭据「${item.name}」吗？移除后服务器将不再接受该凭据登录。`,
       type: 'danger',
       confirmText: '确定删除',
-      onConfirm: () => {
-        setPasskeys(prev => prev.filter(k => k.id !== item.id));
-        addActivityLog('删除 Passkey', `移除了 Passkey 凭据「${item.name}」`, 'warning');
-        showAlert({
-          title: '已移除',
-          message: `凭据「${item.name}」已成功移除。`,
-          type: 'info'
-        });
+      onConfirm: async () => {
+        setPasskeyError('');
+        try {
+          await api.deletePasskey(item.id);
+          setPasskeys(previous => previous.filter(key => key.id !== item.id));
+          addActivityLog('删除 Passkey', `移除了 Passkey 凭据「${item.name}」`, 'warning');
+          showAlert({ title: '已移除', message: `凭据「${item.name}」已成功移除。`, type: 'info' });
+        } catch (error) {
+          setPasskeyError(getPasskeyErrorMessage(error));
+        }
       }
     });
   };
 
-  const handleSaveRenamePasskey = (id: string) => {
-    if (!editPasskeyName.trim()) return;
-    setPasskeys(prev =>
-      prev.map(k => (k.id === id ? { ...k, name: editPasskeyName.trim() } : k))
-    );
-    setEditingPasskeyId(null);
-    showAlert({
-      title: '修改成功',
-      message: 'Passkey 凭据名称已更新！',
-      type: 'success'
-    });
+  const handleSaveRenamePasskey = async (id: string) => {
+    const name = editPasskeyName.trim();
+    if (!name) return;
+    setIsPasskeySaving(true);
+    setPasskeyError('');
+    try {
+      const response = await api.renamePasskey(id, name);
+      setPasskeys(previous => previous.map(key => key.id === id ? response.data : key));
+      setEditingPasskeyId(null);
+      showAlert({ title: '修改成功', message: 'Passkey 凭据名称已更新！', type: 'success' });
+    } catch (error) {
+      setPasskeyError(getPasskeyErrorMessage(error));
+    } finally {
+      setIsPasskeySaving(false);
+    }
   };
 
   // ---------------- Handlers for TOTP ----------------
@@ -377,7 +383,9 @@ export const TwoFactorAuthSection: React.FC = () => {
 
           <button
             onClick={handleOpenAddPasskey}
-            className="inline-flex items-center justify-center space-x-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold rounded-xl shadow-md shadow-indigo-600/20 transition-all shrink-0 active:scale-95"
+            disabled={!isWebAuthnSupported}
+            title={isWebAuthnSupported ? '绑定新的 Passkey' : '当前浏览器不支持 WebAuthn'}
+            className="inline-flex items-center justify-center space-x-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold rounded-xl shadow-md shadow-indigo-600/20 transition-all shrink-0 active:scale-95 disabled:opacity-50 disabled:active:scale-100"
           >
             <Plus className="w-4 h-4" />
             <span>添加 Passkey</span>
@@ -395,7 +403,15 @@ export const TwoFactorAuthSection: React.FC = () => {
             )}
           </div>
 
-          {passkeys.length === 0 ? (
+          {passkeyError && !isAddPasskeyModalOpen && (
+            <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">{passkeyError}</p>
+          )}
+          {isPasskeyLoading ? (
+            <div className="py-12 rounded-2xl bg-slate-50/70 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 flex items-center justify-center gap-2 text-sm text-slate-400">
+              <RefreshCw className="w-4 h-4 animate-spin" />
+              <span>正在读取 Passkey 凭据...</span>
+            </div>
+          ) : passkeys.length === 0 ? (
             /* 暂无数据 */
             <div className="py-12 px-4 rounded-2xl bg-slate-50/70 dark:bg-slate-800/40 border border-dashed border-slate-200 dark:border-slate-800 flex flex-col items-center justify-center text-center space-y-2">
               <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center mb-1">
@@ -419,14 +435,10 @@ export const TwoFactorAuthSection: React.FC = () => {
                   >
                     <div className="flex items-center space-x-3.5 min-w-0">
                       <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0">
-                        {pk.type === 'touch_id' ? (
+                        {pk.type === 'platform' ? (
                           <Fingerprint className="w-5 h-5 text-indigo-500" />
-                        ) : pk.type === 'face_id' ? (
-                          <Smartphone className="w-5 h-5 text-emerald-500" />
-                        ) : pk.type === 'security_key' ? (
-                          <KeyRound className="w-5 h-5 text-amber-500" />
                         ) : (
-                          <Laptop className="w-5 h-5 text-blue-500" />
+                          <KeyRound className="w-5 h-5 text-amber-500" />
                         )}
                       </div>
 
@@ -441,8 +453,9 @@ export const TwoFactorAuthSection: React.FC = () => {
                               autoFocus
                             />
                             <button
-                              onClick={() => handleSaveRenamePasskey(pk.id)}
-                              className="p-1 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 rounded"
+                              onClick={() => void handleSaveRenamePasskey(pk.id)}
+                              disabled={isPasskeySaving}
+                              className="p-1 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 rounded disabled:opacity-50"
                             >
                               <Check className="w-4 h-4" />
                             </button>
@@ -459,22 +472,18 @@ export const TwoFactorAuthSection: React.FC = () => {
                               {pk.name}
                             </h4>
                             <span className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
-                              {pk.type === 'touch_id'
-                                ? '指纹识别'
-                                : pk.type === 'face_id'
-                                ? '面部识别'
-                                : pk.type === 'security_key'
-                                ? '硬件安全钥匙'
-                                : '设备 PIN'}
+                              {pk.type === 'platform' ? '本机 Passkey' : '硬件安全钥匙'}
                             </span>
                           </div>
                         )}
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400 mt-1">
-                          <span>添加于: {pk.createdAt}</span>
+                          <span>添加于: {formatPasskeyDate(pk.createdAt)}</span>
                           <span>·</span>
-                          <span>最近使用: {pk.lastUsed}</span>
+                          <span>最近使用: {formatPasskeyDate(pk.lastUsedAt)}</span>
                           <span>·</span>
-                          <span className="font-mono text-[10px]">{pk.credentialId}</span>
+                          <span className="font-mono text-[10px]" title={pk.credentialId}>
+                            {pk.credentialId.length > 20 ? `${pk.credentialId.slice(0, 12)}…${pk.credentialId.slice(-6)}` : pk.credentialId}
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -808,15 +817,18 @@ export const TwoFactorAuthSection: React.FC = () => {
                   </div>
                   <div className="space-y-1">
                     <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                      正在等待设备传感器验证...
+                      正在等待认证器验证...
                     </div>
                     <p className="text-xs text-slate-400 max-w-xs">
-                      请触摸指纹传感器、进行面容扫描或插入硬件密钥以生成安全密钥对
+                      请在浏览器提示中使用本机生物识别、设备 PIN 或外部安全密钥完成验证
                     </p>
                   </div>
                 </div>
               ) : (
                 <div className="space-y-4 text-xs">
+                  {passkeyError && (
+                    <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">{passkeyError}</p>
+                  )}
                   <div className="space-y-1.5">
                     <label className="block font-bold text-slate-800 dark:text-slate-200">
                       凭据备注名称
@@ -832,14 +844,12 @@ export const TwoFactorAuthSection: React.FC = () => {
 
                   <div className="space-y-1.5">
                     <label className="block font-bold text-slate-800 dark:text-slate-200">
-                      认证硬件类别
+                      认证器类别
                     </label>
                     <div className="grid grid-cols-2 gap-2">
                       {[
-                        { type: 'touch_id', label: '指纹识别', icon: Fingerprint },
-                        { type: 'face_id', label: '面部识别', icon: Smartphone },
-                        { type: 'security_key', label: 'USB/NFC 钥匙', icon: KeyRound },
-                        { type: 'pin', label: '设备 PIN', icon: Laptop }
+                        { type: 'platform' as const, label: '本机 Passkey', hint: '生物识别或设备 PIN', icon: Fingerprint },
+                        { type: 'security_key' as const, label: '外部安全密钥', hint: 'USB / NFC / BLE', icon: KeyRound }
                       ].map(item => {
                         const Icon = item.icon;
                         const isSelected = newPasskeyType === item.type;
@@ -847,7 +857,7 @@ export const TwoFactorAuthSection: React.FC = () => {
                           <button
                             key={item.type}
                             type="button"
-                            onClick={() => setNewPasskeyType(item.type as any)}
+                            onClick={() => setNewPasskeyType(item.type)}
                             className={`p-3 rounded-xl border flex items-center space-x-2.5 transition-all text-left ${
                               isSelected
                                 ? 'bg-indigo-50/80 dark:bg-indigo-950/60 border-indigo-500 text-indigo-700 dark:text-indigo-300 font-bold'
@@ -855,7 +865,10 @@ export const TwoFactorAuthSection: React.FC = () => {
                             }`}
                           >
                             <Icon className="w-4 h-4 shrink-0" />
-                            <span>{item.label}</span>
+                            <span>
+                              <span className="block">{item.label}</span>
+                              <span className="mt-0.5 block text-[10px] font-normal opacity-70">{item.hint}</span>
+                            </span>
                           </button>
                         );
                       })}
@@ -872,11 +885,11 @@ export const TwoFactorAuthSection: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={handleRegisterPasskey}
+                      onClick={() => void handleRegisterPasskey()}
                       className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold shadow-md shadow-indigo-600/20 transition-all flex items-center space-x-1.5"
                     >
                       <Fingerprint className="w-4 h-4" />
-                      <span>调用生物/硬件凭据</span>
+                      <span>验证并创建 Passkey</span>
                     </button>
                   </div>
                 </div>
