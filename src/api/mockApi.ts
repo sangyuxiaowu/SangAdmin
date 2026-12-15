@@ -21,6 +21,7 @@ import type {
   ResourceDto,
   RoleDto,
   SystemPolicySettings,
+  SystemMode,
   TwoFactorSetup,
   TwoFactorSetupCompletion,
   TwoFactorStatus,
@@ -33,8 +34,10 @@ import type {
   UserDto,
   UserQueryParameters,
 } from './contracts';
-import { ALL_PERMISSIONS, DEFAULT_ROLES, DEFAULT_USERS } from '$mock';
+import { ALL_PERMISSIONS, DEFAULT_ORG_TREE, DEFAULT_ROLES, DEFAULT_USERS } from '$mock';
 import { ulid } from 'ulid';
+
+const mockSystemMode: SystemMode = { organizationEnabled: true, rootOrganizationId: DEFAULT_ORG_TREE[0].id };
 
 const success = <T>(data: T): ApiResponse<T> => ({
   code: 0,
@@ -230,6 +233,7 @@ export const mockApi = {
 
     return success({
       token: `mock-token-${user.id}`,
+      systemMode: mockSystemMode,
       expiration: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
       user,
       twoFactor: mockTwoFactorSummary(),
@@ -245,6 +249,7 @@ export const mockApi = {
     const user = currentUser ?? users[0];
     return success({
       token: `mock-token-${user.id}`,
+      systemMode: mockSystemMode,
       expiration: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
       user,
       twoFactor: mockTwoFactorSummary(),
@@ -269,6 +274,7 @@ export const mockApi = {
     return success({
       login: {
         token: `mock-token-${user.id}`,
+        systemMode: mockSystemMode,
         expiration: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
         user,
         twoFactor: mockTwoFactorSummary(),
@@ -443,6 +449,7 @@ export const mockApi = {
       : passkey);
     return success({
       token: `mock-token-${user.id}`,
+      systemMode: mockSystemMode,
       expiration: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
       user,
       twoFactor: mockTwoFactorSummary(),

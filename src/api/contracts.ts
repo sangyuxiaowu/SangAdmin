@@ -75,12 +75,18 @@ export interface LoginTwoFactorSummary {
   recoveryCodesRemaining: number;
 }
 
+export interface SystemMode {
+  organizationEnabled: boolean;
+  rootOrganizationId: string | null;
+}
+
 export interface LoginResponse {
   token?: string;
   expiration?: string;
   user?: UserDto;
   clientPolicy: ClientSystemPolicy;
   twoFactor: LoginTwoFactorSummary;
+  systemMode?: SystemMode | null;
   requiresTwoFactor?: boolean;
   requiresTwoFactorSetup?: boolean;
   challengeToken?: string | null;

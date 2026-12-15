@@ -5,8 +5,8 @@ import { usePermissions } from './PermissionContext';
 import { useModal } from './ModalContext';
 import { MOCK_ACTIVITY_LOGS } from '$mock';
 import { api, authSessionExpiredEvent, systemMaintenanceEvent, clearAccessToken, getAccessToken } from '../api/client';
-import type { ClientSystemPolicy, LoginResponse, TwoFactorMethod, UserDto } from '../api/contracts';
-import { readClientPolicy } from '../api/sessionPolicy';
+import type { ClientSystemPolicy, LoginResponse, SystemMode, TwoFactorMethod, UserDto } from '../api/contracts';
+import { readClientPolicy, readSystemMode } from '../api/sessionPolicy';
 import { useIdleSessionLock } from './useIdleSessionLock';
 import { DEFAULT_AVATAR } from '../utils';
 import { FEATURE_CONFIG } from '../config/features';
@@ -16,6 +16,7 @@ interface AuthContextType {
   isAuthenticated: boolean;
   twoFactorEnabled: boolean;
   clientPolicy: ClientSystemPolicy | null;
+  systemMode: SystemMode | null;
   isLocked: boolean;
   maintenanceMode: boolean;
   loginError: string;
@@ -43,6 +44,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [currentPermissions, setCurrentPermissions] = useState<string[]>([]);
   const [clientPolicy, setClientPolicy] = useState<ClientSystemPolicy | null>(null);
+  const [systemMode, setSystemMode] = useState<SystemMode | null>(null);
   const [maintenanceMode, setMaintenanceMode] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [twoFactorChallenge, setTwoFactorChallenge] = useState<AuthContextType['twoFactorChallenge']>(null);
@@ -65,6 +67,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setCurrentUser(null);
       setCurrentPermissions([]);
       setClientPolicy(null);
+      setSystemMode(null);
       showAlert({
         title: '会话已失效',
         message: '登录会话已过期，请重新登录。',
@@ -136,8 +139,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const acceptAuthenticatedLogin = (data: LoginResponse) => {
     if (!data.user) throw new Error('登录响应缺少用户信息，请重新登录。');
+    if (!data.systemMode) throw new Error('登录响应缺少系统模式，请重新登录。');
     setTwoFactorChallenge(null);
     setClientPolicy(data.clientPolicy);
+    setSystemMode(data.systemMode);
     resetLock();
     setMaintenanceMode(false);
     applyCurrentUser(data.user);
@@ -150,8 +155,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       .then(response => {
         if (getAccessToken() !== token) return;
         const policy = readClientPolicy(response.data.id);
+        const mode = readSystemMode(response.data.id);
         if (!policy) throw new Error('请重新登录以获取客户端策略。');
+        if (!mode) throw new Error('请重新登录以获取系统模式。');
         setClientPolicy(policy);
+        setSystemMode(mode);
         applyCurrentUser(response.data);
       })
       .catch(error => {
@@ -249,6 +257,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCurrentUser(null);
     setCurrentPermissions([]);
     setClientPolicy(null);
+    setSystemMode(null);
     resetLock();
     setLoginError('');
     setTwoFactorChallenge(null);
@@ -262,6 +271,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCurrentUser(null);
     setCurrentPermissions([]);
     setClientPolicy(null);
+    setSystemMode(null);
     showAlert({
       title: '密码修改成功',
       message: '登录凭据已更新，请使用新密码重新登录。',
@@ -325,6 +335,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAuthenticated,
         twoFactorEnabled: FEATURE_CONFIG.enableTwoFactor,
         clientPolicy,
+        systemMode,
         isLocked,
         maintenanceMode,
         loginError,

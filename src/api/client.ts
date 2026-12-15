@@ -6,7 +6,7 @@ import type {
   TwoFactorSetupCompletion, TwoFactorStatus, TwoFactorVerification, UpdateProfileRequest, UpdateRoleRequest, UpdateUserAuthorizationRequest,
   UpdateUserRequest, UpdateUserStatusRequest, UserDto, UserQueryParameters,
 } from './contracts';
-import { clearClientPolicy, isClientPolicy, saveClientPolicy } from './sessionPolicy';
+import { clearClientPolicy, isClientPolicy, isSystemMode, saveClientPolicy } from './sessionPolicy';
 
 const accessTokenKey = 'sang_access_token';
 const recoveryGrantKey = 'sang_recovery_grant';
@@ -22,8 +22,11 @@ const acceptLoginResponse = (data: LoginResponse) => {
   if (!isClientPolicy(data.clientPolicy)) {
     throw new Error('登录响应缺少有效客户端策略，请更新服务后重新登录。');
   }
+  if (!isSystemMode(data.systemMode)) {
+    throw new Error('登录响应缺少有效系统模式，请重新登录。');
+  }
   localStorage.setItem(accessTokenKey, data.token);
-  saveClientPolicy(data.user.id, data.clientPolicy);
+  saveClientPolicy(data.user.id, data.clientPolicy, data.systemMode);
   isSessionExpirationPending = false;
   maintenanceActive = false;
 };
