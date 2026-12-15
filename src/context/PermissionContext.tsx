@@ -83,8 +83,11 @@ export const PermissionProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       avatar: existingUser?.avatar || DEFAULT_AVATAR,
       phone: user.phoneNumber ?? '',
       phoneNumberConfirmed: user.phoneNumberConfirmed,
-      department: existingUser?.department || '技术部',
-      position: existingUser?.position || '研发架构师',
+      department: user.organizationName ?? '',
+      position: '',
+      organizationId: user.organizationId,
+      organizationName: user.organizationName,
+      concurrencyStamp: user.concurrencyStamp,
       roleId: roleIds[0] || primaryRole?.id || '',
       roleName: roleNames.join('、'),
       roleIds,
@@ -230,6 +233,7 @@ export const PermissionProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       phoneNumber: userData.phone.trim() || null,
       password,
       isEnabled: userData.status === 'active',
+      organizationId: userData.organizationId || null,
     });
 
     if (assignRole) {

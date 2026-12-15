@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { clearClientPolicy, isClientPolicy, readClientPolicy, readSystemMode, saveClientPolicy } from '../src/api/sessionPolicy.ts';
 import { isModulePathAvailable } from '../src/data/navigation.ts';
-import { organizationDescendantIds, transferDestinations } from '../src/utils/organizations.ts';
+import { transferDestinations } from '../src/utils/organizations.ts';
 
 const noOrganization = { organizationEnabled: false, rootOrganizationId: null };
 

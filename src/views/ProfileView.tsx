@@ -33,8 +33,6 @@ export const ProfileView: React.FC = () => {
     name: currentUser?.name || '',
     email: currentUser?.email || '',
     phone: currentUser?.phone || '',
-    department: currentUser?.department || '',
-    position: currentUser?.position || '',
     avatar: currentUser?.avatar || '',
     bio: currentUser?.bio || ''
   });
@@ -46,8 +44,6 @@ export const ProfileView: React.FC = () => {
       name: currentUser.name,
       email: currentUser.email,
       phone: currentUser.phone,
-      department: currentUser.department,
-      position: currentUser.position,
       avatar: currentUser.avatar,
       bio: currentUser.bio || ''
     });
@@ -242,24 +238,12 @@ export const ProfileView: React.FC = () => {
 
             {organizationEnabled && <div>
               <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                所属部门
+                所属机构（只读）
               </label>
               <input
                 type="text"
-                value={profileForm.department}
-                onChange={e => setProfileForm({ ...profileForm, department: e.target.value })}
-                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-800 dark:text-slate-200"
-              />
-            </div>}
-
-            {organizationEnabled && <div>
-              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                岗位职位
-              </label>
-              <input
-                type="text"
-                value={profileForm.position}
-                onChange={e => setProfileForm({ ...profileForm, position: e.target.value })}
+                value={currentUser?.organizationName ?? ''}
+                readOnly
                 className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-800 dark:text-slate-200"
               />
             </div>}

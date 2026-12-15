@@ -15,6 +15,7 @@ import { useAuth } from '../context/AuthContext';
 import { useModal } from '../context/ModalContext';
 import type { PermissionCode } from '../types';
 import { AccessDeniedView } from './AccessDeniedView';
+import { useOrganizationAccess } from '../context/OrganizationAccessContext';
 
 interface PermissionMatrixViewProps {
   onNavigate: (path: string) => void;
@@ -22,7 +23,9 @@ interface PermissionMatrixViewProps {
 
 export const PermissionMatrixView: React.FC<PermissionMatrixViewProps> = ({ onNavigate }) => {
   const { roles, allPermissions, saveRoles, reloadRoles, reloadPermissions } = usePermissions();
-  const { hasPermission, addActivityLog } = useAuth();
+  const { hasPermission: hasActionPermission, addActivityLog } = useAuth();
+  const { canGlobal } = useOrganizationAccess();
+  const hasPermission = (permission: PermissionCode) => permission === 'roles.update' ? canGlobal(permission) : hasActionPermission(permission);
   const { showAlert } = useModal();
 
   const [activeCategory, setActiveCategory] = useState<string>('all');

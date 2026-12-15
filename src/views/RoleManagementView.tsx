@@ -21,6 +21,8 @@ import { useAuth } from '../context/AuthContext';
 import { useModal } from '../context/ModalContext';
 import type { Role, PermissionCode } from '../types';
 import { AccessDeniedView } from './AccessDeniedView';
+import { useOrganizationAccess } from '../context/OrganizationAccessContext';
+import { OrganizationScopeDialog } from '../components/business/organizations/OrganizationScopeDialog';
 
 interface RoleManagementViewProps {
   onNavigate: (path: string) => void;
@@ -28,11 +30,15 @@ interface RoleManagementViewProps {
 
 export const RoleManagementView: React.FC<RoleManagementViewProps> = ({ onNavigate }) => {
   const { roles, allPermissions, createRole, removeRole, saveRole, reloadRoles, reloadPermissions } = usePermissions();
-  const { hasPermission, addActivityLog } = useAuth();
+  const { hasPermission: hasActionPermission, addActivityLog, systemMode } = useAuth();
+  const { canGlobal } = useOrganizationAccess();
+  const hasPermission = (permission: PermissionCode) => ['roles.create', 'roles.update', 'roles.delete'].includes(permission)
+    ? canGlobal(permission) : hasActionPermission(permission);
   const { showAlert, showConfirm } = useModal();
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingRole, setEditingRole] = useState<Role | null>(null);
+  const [scopeRole, setScopeRole] = useState<Role | null>(null);
 
   useEffect(() => {
     if (!hasPermission('roles.read')) return;
@@ -40,8 +46,8 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({ onNaviga
     if (hasPermission('roles.create') || hasPermission('roles.update')) {
       requests.push(reloadPermissions());
     }
-    void Promise.all(requests).catch(() => undefined);
-  }, []);
+    void Promise.all(requests).catch(error => showAlert({ title: '角色加载失败', message: error instanceof Error ? error.message : '无法加载角色', type: 'danger' }));
+  }, [hasPermission('roles.read'), hasPermission('roles.create'), hasPermission('roles.update')]);
 
   // New role form
   const [newRole, setNewRole] = useState({
@@ -309,6 +315,8 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({ onNaviga
               <span className="text-[10px] text-slate-400">更新于 {role.updatedAt ? new Date(role.updatedAt).toLocaleString() : '-'}</span>
 
               <div className="flex items-center space-x-1">
+                {systemMode?.organizationEnabled && canGlobal('roles.update') && !role.isAdministrator &&
+                  <button className="p-1.5 text-indigo-600" onClick={() => setScopeRole(role)}>组织范围</button>}
                 {hasPermission('roles.create') && (
                   <button
                     onClick={() => handleCloneRole(role)}
@@ -345,6 +353,8 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({ onNaviga
       </div>
 
       {/* Edit Role Permissions Modal */}
+      {scopeRole && <OrganizationScopeDialog subject="roles" id={scopeRole.id} name={scopeRole.name} permissions={scopeRole.permissions}
+        onClose={() => setScopeRole(null)} onSaved={async () => { await reloadRoles(); }} />}
       {editingRole && createPortal(
         <div
           className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in"

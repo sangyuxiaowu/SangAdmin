@@ -33,7 +33,7 @@ export const OrganizationTypes: React.FC<{ types: OrganizationTypeDto[]; onSaved
       })}>删除类型</button>}
     </div>)}
     {editing && <form className="space-y-3 rounded-xl border p-4" onSubmit={event => { event.preventDefault(); void mutate(() => api.saveOrganizationType(editing, creating)); }}>
-      <label className="block">类型编码<input required pattern="[a-zA-Z][a-zA-Z0-9_-]*" maxLength={64} disabled={!creating || busy} className={fieldClass} value={editing.code} onChange={event => setEditing({ ...editing, code: event.target.value })} /></label>
+      <label className="block">类型编码<input required pattern={'[a-zA-Z][a-zA-Z0-9_\\-]*'} maxLength={64} disabled={!creating || busy} className={fieldClass} value={editing.code} onChange={event => setEditing({ ...editing, code: event.target.value })} /></label>
       <label className="block">类型名称<input required maxLength={64} className={fieldClass} value={editing.name} onChange={event => setEditing({ ...editing, name: event.target.value })} /></label>
       <label className="flex items-center gap-2"><input type="checkbox" checked={editing.isEnabled} onChange={event => setEditing({ ...editing, isEnabled: event.target.checked })} />启用类型</label>
       <button disabled={busy} className={buttonClass} type="submit">保存类型</button>

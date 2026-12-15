@@ -45,7 +45,7 @@ export const OrganizationEditor: React.FC<{
   return <ManagementDialog title={node ? '编辑机构' : '新增下级机构'} onClose={() => { if (!saving) onClose(); }}>
     <form onSubmit={save} className="space-y-4">
       {error && <p role="alert" className="text-rose-600">{error}</p>}
-      <label className="block">机构编码<input required maxLength={64} pattern="[a-zA-Z][a-zA-Z0-9_-]*" className={fieldClass} value={form.code} onChange={event => setForm({ ...form, code: event.target.value })} /></label>
+      <label className="block">机构编码<input required maxLength={64} pattern={'[a-zA-Z][a-zA-Z0-9_\\-]*'} className={fieldClass} value={form.code} onChange={event => setForm({ ...form, code: event.target.value })} /></label>
       <label className="block">机构名称<input required maxLength={128} className={fieldClass} value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} /></label>
       <label className="block">机构类型<select required className={fieldClass} value={form.typeCode} onChange={event => setForm({ ...form, typeCode: event.target.value })}>
         <option value="">选择类型</option>

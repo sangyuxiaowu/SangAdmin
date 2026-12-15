@@ -43,6 +43,10 @@ import { api } from '../api/client';
 import type { User, UserStatus, PermissionCode } from '../types';
 import { AccessDeniedView } from './AccessDeniedView';
 import { DEFAULT_AVATAR } from '../utils';
+import { useOrganizationAccess } from '../context/OrganizationAccessContext';
+import { UserTransferDialog } from '../components/business/users/UserTransferDialog';
+import { transferDestinations } from '../utils/organizations';
+import { OrganizationScopeDialog } from '../components/business/organizations/OrganizationScopeDialog';
 
 interface UserManagementViewProps {
   onNavigate: (path: string) => void;
@@ -89,6 +93,13 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
   } = usePermissions();
   const { currentUser, hasPermission, addActivityLog, clientPolicy, twoFactorEnabled, systemMode } = useAuth();
   const organizationEnabled = systemMode?.organizationEnabled === true;
+  const { access, can, canGlobal, reload: reloadAccess } = useOrganizationAccess();
+  const canAuthorize = canGlobal('users.authorization');
+  const canTarget = (permission: PermissionCode, user: User) =>
+    can(permission, user.organizationId) && (!user.isAdministrator || !!currentUser?.isAdministrator);
+  const availableRoles = (organizationId?: string | null) => roles.filter(role =>
+    !role.isAdministrator || (!!currentUser?.isAdministrator && (!organizationEnabled || organizationId === systemMode?.rootOrganizationId)));
+  const createOptions = access?.organizations.filter(option => option.isEffectivelyEnabled && can('users.create', option.id)) ?? [];
   const minimumPasswordLength = clientPolicy?.minimumPasswordLength ?? 12;
   const { showAlert, showConfirm } = useModal();
   const verificationRef = React.useRef<SecurityVerificationHandle>(null);
@@ -134,13 +145,14 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
 
     void (async () => {
       const loadedRoles = hasPermission('roles.read') ? await reloadRoles() : undefined;
-      const requests: Promise<unknown>[] = [reloadUsers(loadedRoles)];
-      if (featureConfig.enableUserDirectPermissions && hasPermission('users.authorization')) {
-        requests.push(reloadPermissions());
-      }
-      await Promise.all(requests);
-    })().catch(() => undefined);
+      await reloadUsers(loadedRoles);
+    })().catch(error => showAlert({ title: '用户加载失败', message: error instanceof Error ? error.message : '无法加载用户', type: 'danger' }));
   }, []);
+  useEffect(() => {
+    if (canAuthorize) void reloadPermissions().catch(error => showAlert({
+      title: '权限清单加载失败', message: error instanceof Error ? error.message : '无法加载权限清单', type: 'danger',
+    }));
+  }, [canAuthorize]);
 
   // 如果没有加载完全，搜索用户、筛选、分页需要采用后端API接口
   useEffect(() => {
@@ -162,10 +174,11 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
           setServerUsers(res.users);
           setServerTotal(res.total);
         }
-      } catch {
+      } catch (error) {
         if (active) {
           setServerUsers([]);
           setServerTotal(0);
+          showAlert({ title: '用户查询失败', message: error instanceof Error ? error.message : '无法查询用户', type: 'danger' });
         }
       } finally {
         if (active) {
@@ -184,6 +197,8 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [resetPassUser, setResetPassUser] = useState<User | null>(null);
   const [directPermUser, setDirectPermUser] = useState<User | null>(null);
+  const [transferUser, setTransferUser] = useState<User | null>(null);
+  const [scopeUser, setScopeUser] = useState<User | null>(null);
   const [currentPassword, setCurrentPassword] = useState('');
   const [generatedPassword, setGeneratedPassword] = useState('');
   const [resetPasswordError, setResetPasswordError] = useState('');
@@ -205,10 +220,11 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
     name: '',
     email: '',
     phone: '',
-    department: '研发中心',
-    position: '高级工程师',
-    roleId: roles[0]?.id || '',
-    roleIds: roles[0]?.id ? [roles[0].id] : [],
+    department: '',
+    position: '',
+    organizationId: '',
+    roleId: '',
+    roleIds: [] as string[],
     directPermissions: [] as PermissionCode[],
     status: 'active' as UserStatus,
     avatar: DEFAULT_AVATAR,
@@ -231,7 +247,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
         user.name.toLowerCase().includes(kw) ||
         user.username.toLowerCase().includes(kw) ||
         user.email.toLowerCase().includes(kw) ||
-        (organizationEnabled && user.department.toLowerCase().includes(kw));
+        user.phone.includes(kw);
 
       const matchesRole =
         roleFilter === 'all' ||
@@ -279,7 +295,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
     }
 
     try {
-      await createUser(formData, formData.password, hasPermission('users.authorization'));
+      await createUser(formData, formData.password, canAuthorize);
     } catch (error) {
       showAlert({ title: '创建失败', message: error instanceof Error ? error.message : '创建用户失败', type: 'danger' });
       return;
@@ -300,10 +316,11 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
       name: '',
       email: '',
       phone: '',
-      department: '研发中心',
-      position: '高级工程师',
-      roleId: roles[0]?.id || '',
-      roleIds: roles[0]?.id ? [roles[0].id] : [],
+      department: '',
+      position: '',
+      organizationId: '',
+      roleId: '',
+      roleIds: [],
       directPermissions: [],
       status: 'active',
       avatar: DEFAULT_AVATAR,
@@ -314,20 +331,20 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
 
   const handleSaveEditUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingUser || (!hasPermission('users.update') && !hasPermission('users.authorization'))) return;
+    if (!editingUser || (!canTarget('users.update', editingUser) && !canAuthorize)) return;
 
     try {
-      if (hasPermission('users.update')) {
+      if (canTarget('users.update', editingUser)) {
         await saveUser(editingUser);
       }
-      if (hasPermission('users.authorization')) {
+      if (canAuthorize) {
         await saveUserAuthorization(editingUser);
       }
     } catch (error) {
       showAlert({ title: '修改失败', message: error instanceof Error ? error.message : '修改用户失败', type: 'danger' });
       return;
     }
-    addActivityLog('更新用户', `修改了用户【${editingUser.name}】的组织架构与角色`, 'info');
+    addActivityLog('更新用户', `修改了用户【${editingUser.name}】的资料或角色，组织归属未改变`, 'info');
     setEditingUser(null);
     triggerRefresh();
     showAlert({
@@ -491,7 +508,11 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
           </p>
         </div>
 
-        {hasPermission('users.create') && (
+        <button className="text-sm text-indigo-600" onClick={() => {
+          void Promise.all([reloadUsers(), reloadAccess()]).then(() => triggerRefresh()).catch(error =>
+            showAlert({ title: '刷新失败', message: error instanceof Error ? error.message : '用户刷新失败', type: 'danger' }));
+        }}>刷新用户</button>
+        {hasPermission('users.create') && (!organizationEnabled || createOptions.length > 0) && (
           <button
             onClick={() => setIsAddModalOpen(true)}
             className="inline-flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-xs shadow-lg shadow-indigo-500/20 transition-all"
@@ -514,7 +535,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
             role="searchbox"
             value={search}
             onChange={e => setSearch(e.target.value)}
-            placeholder={organizationEnabled ? '按姓名、用户名、邮箱或部门搜索...' : '按姓名、用户名或邮箱搜索...'}
+            placeholder="按姓名、用户名、邮箱或手机号搜索..."
             className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700/80 rounded-xl pl-10 pr-4 py-2 text-xs text-slate-800 dark:text-slate-200 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
         </div>
@@ -562,7 +583,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
               <tr className="border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/50 text-slate-400 font-semibold uppercase tracking-wider">
                 <th className="py-3.5 px-4">用户信息</th>
                 <th className="py-3.5 px-4">联系方式</th>
-                {organizationEnabled && <th className="py-3.5 px-4">部门 / 职位</th>}
+                {organizationEnabled && <th className="py-3.5 px-4">所属机构</th>}
                 <th className="py-3.5 px-4">角色与权限</th>
                 <th className="py-3.5 px-4">状态</th>
                 <th className="py-3.5 px-4">最近登录时间</th>
@@ -626,9 +647,8 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
 
                     {organizationEnabled && <td className="py-3.5 px-4">
                       <div className="font-medium text-slate-800 dark:text-slate-200">
-                        {user.department}
+                        {user.organizationName ?? user.organizationId ?? '未归属'}
                       </div>
-                      <div className="text-[10px] text-slate-400">{user.position}</div>
                     </td>}
 
                     <td className="py-3.5 px-4">
@@ -638,7 +658,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
                         const firstRole = matchedRoles[0];
                         const firstRoleName = firstRole?.name || user.roleName || '未分配角色';
                         const directCount = user.directPermissions?.length || 0;
-                        const canAuth = hasPermission('users.authorization');
+                        const canAuth = canAuthorize;
 
                         return (
                           <div className="flex flex-col items-start leading-tight space-y-1">
@@ -717,7 +737,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
                           </button>
                         ) : (
                           <>
-                            {(hasPermission('users.update') || hasPermission('users.authorization')) && (
+                            {(canTarget('users.update', user) || (canAuthorize && (!user.isAdministrator || currentUser?.isAdministrator))) && (
                               <button
                                 onClick={() => setEditingUser({ ...user })}
                                 className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-indigo-600 transition-colors"
@@ -727,7 +747,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
                               </button>
                             )}
 
-                            {hasPermission('users.password') && (
+                            {canTarget('users.password', user) && (
                               <button
                                 onClick={() => {
                                   setCurrentPassword('');
@@ -753,7 +773,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
                               </button>
                             )}
 
-                            {hasPermission('users.status') && (
+                            {canTarget('users.status', user) && (
                               <button
                                 onClick={() => handleToggleStatus(user)}
                                 className={`p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors ${
@@ -769,7 +789,12 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
                           </>
                         )}
 
-                        {hasPermission('users.delete') && !isCurrentUser && (
+                        {organizationEnabled && can('users.transfer', user.organizationId) && !user.isAdministrator &&
+                          transferDestinations(access?.organizations ?? [], access?.permissions['users.transfer'] ?? [], user.organizationId, false).length > 0 &&
+                          <button className="p-1.5 rounded-lg text-indigo-600" onClick={() => setTransferUser(user)}>调拨</button>}
+                        {organizationEnabled && canAuthorize && !user.isAdministrator &&
+                          <button className="p-1.5 rounded-lg text-indigo-600" onClick={() => setScopeUser(user)}>组织范围</button>}
+                        {canTarget('users.delete', user) && !isCurrentUser && (
                           <button
                             onClick={() => handleDelete(user)}
                             className="p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-400 hover:text-rose-600 transition-colors"
@@ -1016,22 +1041,23 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
               <div className="grid grid-cols-2 gap-3">
                 {organizationEnabled && <div>
                   <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    部门名称
+                    所属机构
                   </label>
-                  <input
-                    type="text"
-                    value={formData.department}
-                    onChange={e => setFormData({ ...formData, department: e.target.value })}
+                  <select
+                    required
+                    aria-label="新用户所属机构"
+                    value={formData.organizationId}
+                    onChange={e => setFormData({ ...formData, organizationId: e.target.value, roleId: '', roleIds: [] })}
                     className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-800 dark:text-slate-200"
-                  />
+                  ><option value="">选择有效机构</option>{createOptions.map(option => <option key={option.id} value={option.id}>{option.name} ({option.code})</option>)}</select>
                 </div>}
-                {hasPermission('users.authorization') && <div>
+                {canAuthorize && <div>
                   <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     分配角色模型 *
                   </label>
                   {featureConfig.enableMultiRole ? (
                     <MultiRoleSelector
-                      roles={roles}
+                      roles={availableRoles(formData.organizationId)}
                       selectedRoleIds={formData.roleIds}
                       onChange={ids => setFormData({ ...formData, roleIds: ids, roleId: ids[0] || '' })}
                     />
@@ -1040,7 +1066,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
                       value={formData.roleId}
                       onChange={val => setFormData({ ...formData, roleId: val, roleIds: [val] })}
                       modalTitle="选择角色模型"
-                      options={roles.map(r => ({
+                      options={availableRoles(formData.organizationId).map(r => ({
                         value: r.id,
                         label: r.name,
                         description: r.description
@@ -1095,7 +1121,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
 
             <form onSubmit={handleSaveEditUser} className="space-y-4 overflow-y-auto pr-1 custom-scrollbar flex-1 min-h-0 text-xs flex flex-col justify-between">
               <div className="grid grid-cols-2 gap-3">
-                {hasPermission('users.update') && <div>
+                {canTarget('users.update', editingUser) && <div>
                   <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     姓名
                   </label>
@@ -1106,13 +1132,13 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
                     className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-800 dark:text-slate-200"
                   />
                 </div>}
-                {hasPermission('users.authorization') && <div>
+                {canAuthorize && <div>
                   <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     分配角色模型
                   </label>
                   {featureConfig.enableMultiRole ? (
                     <MultiRoleSelector
-                      roles={roles}
+                      roles={availableRoles(editingUser.organizationId)}
                       selectedRoleIds={editingUser.roleIds || (editingUser.roleId ? [editingUser.roleId] : [])}
                       onChange={ids => {
                         const firstRoleId = ids[0] || '';
@@ -1138,7 +1164,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
                         });
                       }}
                       modalTitle="调整账号角色"
-                      options={roles.map(r => ({
+                      options={availableRoles(editingUser.organizationId).map(r => ({
                         value: r.id,
                         label: r.name,
                         description: r.description
@@ -1149,7 +1175,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
               </div>
 
               {featureConfig.enableUserDirectPermissions &&
-                hasPermission('users.authorization') &&
+                canAuthorize &&
                 editingUser.id !== currentUser?.id &&
                 !editingUser.isAdministrator && (
                 <div className="p-3.5 rounded-2xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-900/50 flex items-center justify-between gap-3">
@@ -1180,7 +1206,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
                 </div>
               )}
 
-              {hasPermission('users.update') && <div className="grid grid-cols-2 gap-3">
+              {canTarget('users.update', editingUser) && <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="flex items-center justify-between font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     <span>电子邮箱</span>
@@ -1211,30 +1237,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
                 </div>
               </div>}
 
-              {organizationEnabled && hasPermission('users.update') && <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    所属部门
-                  </label>
-                  <input
-                    type="text"
-                    value={editingUser.department}
-                    onChange={e => setEditingUser({ ...editingUser, department: e.target.value })}
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-800 dark:text-slate-200"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    岗位职位
-                  </label>
-                  <input
-                    type="text"
-                    value={editingUser.position}
-                    onChange={e => setEditingUser({ ...editingUser, position: e.target.value })}
-                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-800 dark:text-slate-200"
-                  />
-                </div>
-              </div>}
+              {organizationEnabled && <p>所属机构：{editingUser.organizationName ?? editingUser.organizationId}。归属变更请使用独立调拨操作。</p>}
 
               <div className="flex justify-end space-x-2 pt-4 border-t border-slate-100 dark:border-slate-800">
                 <button
@@ -1365,12 +1368,15 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
       )}
 
       {/* User Direct Permissions Modal */}
+      {transferUser && <UserTransferDialog user={transferUser} onClose={() => setTransferUser(null)} onSaved={async () => { await reloadUsers(); triggerRefresh(); }} />}
+      {scopeUser && <OrganizationScopeDialog subject="users" id={scopeUser.id} name={scopeUser.name} permissions={scopeUser.directPermissions ?? []}
+        onClose={() => setScopeUser(null)} onSaved={async () => { await reloadUsers(); triggerRefresh(); }} />}
       {directPermUser && (
         <UserDirectPermissionsModal
           user={directPermUser}
           roles={roles}
           allPermissions={allPermissions}
-          canEdit={hasPermission('users.authorization')}
+          canEdit={canAuthorize}
           onClose={() => setDirectPermUser(null)}
           onSave={async (updatedPermissions) => {
             const updatedUser = {
