@@ -465,6 +465,11 @@ export const mockApi = {
     });
   },
 
+  getUser(id: string): ApiResponse<UserDto> {
+    const user = users.find(user => user.id === id);
+    return user ? success(user) : failure('用户不存在');
+  },
+
   getProfile(): ApiResponse<UserDto> {
     if (!currentUser) {
       const userId = localStorage.getItem('sang_access_token')?.replace('mock-token-', '');

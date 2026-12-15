@@ -386,6 +386,14 @@ export const api = {
     return request<PagedResponse<UserDto>>(`/api/users?${query.toString()}`);
   },
 
+  async getUser(id: string): Promise<ApiResponse<UserDto>> {
+    const response = isMockMode
+      ? (await import('./mockApi')).mockApi.getUser(id)
+      : await request<UserDto>(`/api/users/${encodeURIComponent(id)}`);
+    if (response.code !== 0) throw new Error(response.msg || '用户资料加载失败');
+    return response;
+  },
+
   async getProfile(): Promise<ApiResponse<UserDto>> {
     return isMockMode
       ? (await import('./mockApi')).mockApi.getProfile()

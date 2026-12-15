@@ -124,7 +124,12 @@ export function CustomSelect<T extends string = string>({
   };
 
   return (
-    <div className={`relative inline-block w-full ${className}`} ref={selectRef}>
+    <div className={`relative inline-block w-full ${className}`} ref={selectRef} onKeyDown={event => {
+      if (event.key === 'Escape' && isOpen) {
+        event.preventDefault(); event.stopPropagation();
+        setIsOpen(false); buttonRef.current?.focus();
+      }
+    }}>
       {label && (
         <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5 text-xs">
           {label}
@@ -135,6 +140,8 @@ export function CustomSelect<T extends string = string>({
       <button
         ref={buttonRef}
         type="button"
+        aria-label={label || modalTitle}
+        aria-expanded={isOpen}
         disabled={disabled}
         onClick={() => setIsOpen(!isOpen)}
         className={`w-full flex items-center justify-between bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700/80 text-slate-800 dark:text-slate-100 font-medium hover:border-indigo-500 dark:hover:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all ${getSizeClasses()} ${
@@ -272,7 +279,7 @@ export function CustomSelect<T extends string = string>({
             </div>
           </div>
         </>,
-        document.body
+        buttonRef.current?.closest('dialog') ?? document.body
       )}
     </div>
   );
