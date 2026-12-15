@@ -24,7 +24,7 @@ import {
   Fingerprint,
   Ban
 } from 'lucide-react';
-import { NAV_ITEMS } from '../../data/navigation';
+import { NAV_ITEMS, isModulePathAvailable } from '../../data/navigation';
 import { useAuth } from '../../context/AuthContext';
 import type { NavItem } from '../../types';
 
@@ -66,7 +66,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   mobileOpen,
   onCloseMobile
 }) => {
-  const { hasPermission, twoFactorEnabled } = useAuth();
+  const { hasPermission, twoFactorEnabled, systemMode } = useAuth();
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
     'rbac-group': true,
     'system-group': false
@@ -119,7 +119,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const isNavItemVisible = (item: NavItem) =>
     (!item.permission || hasPermission(item.permission)) &&
-    (item.path !== '/security-2fa' || twoFactorEnabled);
+    isModulePathAvailable(item.path, systemMode, twoFactorEnabled);
 
   // Filter menu items by user permissions and frontend feature configuration
   const renderNavItem = (item: NavItem) => {

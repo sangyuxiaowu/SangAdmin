@@ -87,7 +87,8 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
     isAllUsersLoaded,
     totalUserCount
   } = usePermissions();
-  const { currentUser, hasPermission, addActivityLog, clientPolicy, twoFactorEnabled } = useAuth();
+  const { currentUser, hasPermission, addActivityLog, clientPolicy, twoFactorEnabled, systemMode } = useAuth();
+  const organizationEnabled = systemMode?.organizationEnabled === true;
   const minimumPasswordLength = clientPolicy?.minimumPasswordLength ?? 12;
   const { showAlert, showConfirm } = useModal();
   const verificationRef = React.useRef<SecurityVerificationHandle>(null);
@@ -230,7 +231,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
         user.name.toLowerCase().includes(kw) ||
         user.username.toLowerCase().includes(kw) ||
         user.email.toLowerCase().includes(kw) ||
-        user.department.toLowerCase().includes(kw);
+        (organizationEnabled && user.department.toLowerCase().includes(kw));
 
       const matchesRole =
         roleFilter === 'all' ||
@@ -240,7 +241,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
 
       return matchesSearch && matchesRole && matchesStatus;
     });
-  }, [isAllUsersLoaded, users, search, roleFilter, statusFilter]);
+  }, [isAllUsersLoaded, users, search, roleFilter, statusFilter, organizationEnabled]);
 
   // 计算当前数据总量与总页数
   const totalRecords = isAllUsersLoaded ? localFilteredUsers.length : serverTotal;
@@ -513,7 +514,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
             role="searchbox"
             value={search}
             onChange={e => setSearch(e.target.value)}
-            placeholder="按姓名、用户名、邮箱或部门搜索..."
+            placeholder={organizationEnabled ? '按姓名、用户名、邮箱或部门搜索...' : '按姓名、用户名或邮箱搜索...'}
             className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700/80 rounded-xl pl-10 pr-4 py-2 text-xs text-slate-800 dark:text-slate-200 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
         </div>
@@ -561,7 +562,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
               <tr className="border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/50 text-slate-400 font-semibold uppercase tracking-wider">
                 <th className="py-3.5 px-4">用户信息</th>
                 <th className="py-3.5 px-4">联系方式</th>
-                <th className="py-3.5 px-4">部门 / 职位</th>
+                {organizationEnabled && <th className="py-3.5 px-4">部门 / 职位</th>}
                 <th className="py-3.5 px-4">角色与权限</th>
                 <th className="py-3.5 px-4">状态</th>
                 <th className="py-3.5 px-4">最近登录时间</th>
@@ -623,12 +624,12 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
                       </div>
                     </td>
 
-                    <td className="py-3.5 px-4">
+                    {organizationEnabled && <td className="py-3.5 px-4">
                       <div className="font-medium text-slate-800 dark:text-slate-200">
                         {user.department}
                       </div>
                       <div className="text-[10px] text-slate-400">{user.position}</div>
-                    </td>
+                    </td>}
 
                     <td className="py-3.5 px-4">
                       {(() => {
@@ -785,7 +786,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
 
               {displayedUsers.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-400">
+                  <td colSpan={organizationEnabled ? 7 : 6} className="py-12 text-center text-slate-400">
                     {isLoadingUsers ? (
                       <div className="inline-flex items-center gap-2 text-indigo-500">
                         <Loader2 className="w-4 h-4 animate-spin" />
@@ -1013,7 +1014,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
               </div>
 
               <div className="grid grid-cols-2 gap-3">
-                <div>
+                {organizationEnabled && <div>
                   <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     部门名称
                   </label>
@@ -1023,7 +1024,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
                     onChange={e => setFormData({ ...formData, department: e.target.value })}
                     className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-800 dark:text-slate-200"
                   />
-                </div>
+                </div>}
                 {hasPermission('users.authorization') && <div>
                   <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     分配角色模型 *
@@ -1210,7 +1211,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onNaviga
                 </div>
               </div>}
 
-              {hasPermission('users.update') && <div className="grid grid-cols-2 gap-3">
+              {organizationEnabled && hasPermission('users.update') && <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     所属部门

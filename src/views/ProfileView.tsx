@@ -21,7 +21,8 @@ import { TwoFactorAuthSection } from '../components/business/security/TwoFactorA
 import { DEFAULT_AVATAR } from '../utils';
 
 export const ProfileView: React.FC = () => {
-  const { currentUser, updateProfile, changePassword, clientPolicy, twoFactorEnabled } = useAuth();
+  const { currentUser, updateProfile, changePassword, clientPolicy, twoFactorEnabled, systemMode } = useAuth();
+  const organizationEnabled = systemMode?.organizationEnabled === true;
   const { mode, setMode } = useTheme();
   const { showAlert } = useModal();
 
@@ -239,7 +240,7 @@ export const ProfileView: React.FC = () => {
               />
             </div>
 
-            <div>
+            {organizationEnabled && <div>
               <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                 所属部门
               </label>
@@ -249,9 +250,9 @@ export const ProfileView: React.FC = () => {
                 onChange={e => setProfileForm({ ...profileForm, department: e.target.value })}
                 className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-800 dark:text-slate-200"
               />
-            </div>
+            </div>}
 
-            <div>
+            {organizationEnabled && <div>
               <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                 岗位职位
               </label>
@@ -261,7 +262,7 @@ export const ProfileView: React.FC = () => {
                 onChange={e => setProfileForm({ ...profileForm, position: e.target.value })}
                 className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-800 dark:text-slate-200"
               />
-            </div>
+            </div>}
 
           </div>
 

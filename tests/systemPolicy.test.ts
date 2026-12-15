@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { clearClientPolicy, isClientPolicy, readClientPolicy, readSystemMode, saveClientPolicy } from '../src/api/sessionPolicy.ts';
+import { isModulePathAvailable } from '../src/data/navigation.ts';
 
 const noOrganization = { organizationEnabled: false, rootOrganizationId: null };
 
@@ -73,4 +74,14 @@ test('missing or inconsistent system modes require a new login', () => {
   assert.equal(readSystemMode('user-one'), null);
   saveClientPolicy('user-one', { idleSessionTimeoutMinutes: 30, minimumPasswordLength: 20 }, noOrganization);
   assert.deepEqual(readSystemMode('user-one'), noOrganization);
+});
+
+test('organization paths stay unavailable without the persisted organization mode', () => {
+  assert.equal(isModulePathAvailable('/org', noOrganization, true), false);
+  assert.equal(isModulePathAvailable('/org', null, true), false);
+  assert.equal(isModulePathAvailable('/org', { organizationEnabled: true, rootOrganizationId: 'root' }, true), true);
+  assert.equal(isModulePathAvailable('/users', noOrganization, true), true);
+  assert.equal(isModulePathAvailable('/profile', noOrganization, true), true);
+  assert.equal(isModulePathAvailable('/security-2fa', noOrganization, false), false);
+  assert.equal(isModulePathAvailable('/security-2fa', noOrganization, true), true);
 });

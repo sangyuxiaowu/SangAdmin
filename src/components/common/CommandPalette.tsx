@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Search, Command, ArrowRight, Shield, User, BarChart, Settings, X, Moon, Sun, Sparkles, Building2 as Building, Fingerprint, Ban, Sliders } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
+import { isModulePathAvailable } from '../../data/navigation';
 
 interface CommandPaletteProps {
   isOpen: boolean;
@@ -13,7 +14,7 @@ interface CommandPaletteProps {
 export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose, onNavigate }) => {
   const [query, setQuery] = useState('');
   const { toggleTheme, mode } = useTheme();
-  const { hasPermission, twoFactorEnabled } = useAuth();
+  const { hasPermission, twoFactorEnabled, systemMode } = useAuth();
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -155,7 +156,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
   const filteredActions = actions.filter(
     item =>
       (!item.permission || hasPermission(item.permission as any)) &&
-      (item.path !== '/security-2fa' || twoFactorEnabled) &&
+      isModulePathAvailable(item.path ?? '', systemMode, twoFactorEnabled) &&
       (item.title.toLowerCase().includes(query.toLowerCase()) ||
         item.category.toLowerCase().includes(query.toLowerCase()))
   );

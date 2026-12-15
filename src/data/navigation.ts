@@ -1,4 +1,9 @@
 import type { NavItem } from '../types';
+import type { SystemMode } from '../api/contracts';
+
+export const isModulePathAvailable = (path: string, systemMode: SystemMode | null, twoFactorEnabled: boolean) =>
+  (path !== '/org' || systemMode?.organizationEnabled === true) &&
+  (path !== '/security-2fa' || twoFactorEnabled);
 
 export const NAV_ITEMS: NavItem[] = [
   {

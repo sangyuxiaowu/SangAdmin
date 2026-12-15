@@ -5,6 +5,7 @@ import { CommandPalette } from '../common/CommandPalette';
 import { ImChatWidget } from '../business/im';
 import { useAuth } from '../../context/AuthContext';
 import { MaintenanceNotice } from '../common/MaintenanceNotice';
+import { isModulePathAvailable } from '../../data/navigation';
 
 const DashboardView = lazy(() => import('../../views/DashboardView').then(({ DashboardView }) => ({ default: DashboardView })));
 const AnalyticsView = lazy(() => import('../../views/AnalyticsView').then(({ AnalyticsView }) => ({ default: AnalyticsView })));
@@ -27,7 +28,7 @@ const DEFAULT_PATH = '/dashboard';
 const getHashPath = () => window.location.hash.slice(1) || DEFAULT_PATH;
 
 export const MainLayout: React.FC = () => {
-  const { maintenanceMode, currentUser, twoFactorEnabled } = useAuth();
+  const { maintenanceMode, currentUser, twoFactorEnabled, systemMode } = useAuth();
   const [currentPath, setCurrentPath] = useState(getHashPath);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -59,7 +60,13 @@ export const MainLayout: React.FC = () => {
       case '/users':
         return <UserManagementView onNavigate={handleNavigate} />;
       case '/org':
-        return <OrgManagementView onNavigate={handleNavigate} />;
+        return isModulePathAvailable(currentPath, systemMode, twoFactorEnabled)
+          ? <OrgManagementView onNavigate={handleNavigate} />
+          : <div className="space-y-4 rounded-xl bg-white dark:bg-slate-900 p-6" role="status">
+              <h1 className="text-xl font-semibold">本系统未启用组织管理</h1>
+              <p className="text-sm text-slate-500">组织模式已在初始化时固定，不能通过页面入口切换。</p>
+              <button className="text-indigo-600" onClick={() => handleNavigate(DEFAULT_PATH)}>返回工作台</button>
+            </div>;
       case '/roles':
         return <RoleManagementView onNavigate={handleNavigate} />;
       case '/permissions':
