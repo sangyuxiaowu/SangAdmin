@@ -36,6 +36,7 @@ import type {
 } from './contracts';
 import { ALL_PERMISSIONS, DEFAULT_ORG_TREE, DEFAULT_ROLES, DEFAULT_USERS } from '$mock';
 import { ulid } from 'ulid';
+import { createMockOrganizationApi, mockOrganizations } from './mockOrganizationApi';
 
 const mockSystemMode: SystemMode = { organizationEnabled: true, rootOrganizationId: DEFAULT_ORG_TREE[0].id };
 
@@ -94,6 +95,9 @@ const toUserDto = (user: (typeof DEFAULT_USERS)[number]): UserDto => {
     lastLoginAt: user.lastLogin,
     isEnabled: user.status === 'active',
     isAdministrator,
+    organizationId: isAdministrator ? mockSystemMode.rootOrganizationId : (mockOrganizations.find(node => node.name === user.department)?.id ?? mockSystemMode.rootOrganizationId),
+    organizationName: isAdministrator ? mockOrganizations[0].name : user.department,
+    concurrencyStamp: ulid(),
     roles: userRoles.map(role => ({
       id: roleIds.get(role.id)!,
       name: role.code,
@@ -182,6 +186,7 @@ const authAuditLogs: AuthAuditLogItem[] = [
 ];
 
 export const mockApi = {
+  ...createMockOrganizationApi(users, roles, () => currentUser),
   getSystemPolicySettings(): ApiResponse<SystemPolicySettings> {
     return success({ ...systemPolicy });
   },
@@ -509,6 +514,7 @@ export const mockApi = {
     const pageIndex = params?.pageIndex ?? 1;
     const pageSize = params?.pageSize ?? 10;
     let filtered = [...users];
+    if (params?.organizationId) filtered = filtered.filter(user => user.organizationId === params.organizationId);
 
     if (params?.userName) {
       filtered = filtered.filter(u => u.userName === params.userName);
@@ -605,6 +611,9 @@ export const mockApi = {
       lastLoginAt: null,
       isEnabled: request.isEnabled,
       isAdministrator: false,
+      organizationId: request.organizationId ?? null,
+      organizationName: mockOrganizations.find(node => node.id === request.organizationId)?.name ?? null,
+      concurrencyStamp: ulid(),
       roles: [],
       permissions: [],
     };

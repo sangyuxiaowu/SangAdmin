@@ -6,6 +6,7 @@ import { ModalProvider } from './context/ModalContext';
 import { MainLayout } from './components/layout/MainLayout';
 import { LoginPage } from './views/LoginPage';
 import { SessionLockView } from './views/SessionLockView';
+import { OrganizationAccessProvider } from './context/OrganizationAccessContext';
 
 const AppContent: React.FC = () => {
   const { isAuthenticated, isLocked } = useAuth();
@@ -23,7 +24,7 @@ export default function App() {
       <ModalProvider>
         <PermissionProvider>
           <AuthProvider>
-            <AppContent />
+            <OrganizationAccessProvider><AppContent /></OrganizationAccessProvider>
           </AuthProvider>
         </PermissionProvider>
       </ModalProvider>

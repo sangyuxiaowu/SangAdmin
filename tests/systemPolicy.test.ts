@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { clearClientPolicy, isClientPolicy, readClientPolicy, readSystemMode, saveClientPolicy } from '../src/api/sessionPolicy.ts';
 import { isModulePathAvailable } from '../src/data/navigation.ts';
+import { organizationDescendantIds, transferDestinations } from '../src/utils/organizations.ts';
 
 const noOrganization = { organizationEnabled: false, rootOrganizationId: null };
 
@@ -84,4 +85,16 @@ test('organization paths stay unavailable without the persisted organization mod
   assert.equal(isModulePathAvailable('/profile', noOrganization, true), true);
   assert.equal(isModulePathAvailable('/security-2fa', noOrganization, false), false);
   assert.equal(isModulePathAvailable('/security-2fa', noOrganization, true), true);
+});
+
+test('transfer choices require active destination scope and keep administrators at root', () => {
+  const options = [
+    { id: 'root', code: 'ROOT', name: 'Root', isRoot: true, isEffectivelyEnabled: true },
+    { id: 'own', code: 'OWN', name: 'Own', isRoot: false, isEffectivelyEnabled: true },
+    { id: 'disabled', code: 'OFF', name: 'Disabled', isRoot: false, isEffectivelyEnabled: false },
+    { id: 'other', code: 'OTHER', name: 'Other', isRoot: false, isEffectivelyEnabled: true },
+  ];
+  assert.deepEqual(transferDestinations(options, ['root', 'own', 'disabled'], 'own', false).map(option => option.id), ['root']);
+  assert.deepEqual(transferDestinations(options, ['root', 'own'], 'root', true), []);
+  assert.deepEqual(transferDestinations(options, ['own'], 'other', false).map(option => option.id), ['own']);
 });

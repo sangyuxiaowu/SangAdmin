@@ -74,7 +74,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
       category: '页面导航',
       path: '/org',
       icon: Building,
-      permission: 'org:view'
+      permission: 'organizations.read'
     },
     {
       id: 'nav-roles',

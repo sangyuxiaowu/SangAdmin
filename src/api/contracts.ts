@@ -173,6 +173,7 @@ export interface UserQueryParameters {
   userName?: string;
   keyword?: string;
   roleId?: string;
+  organizationId?: string;
   isEnabled?: boolean;
   pageIndex?: number;
   pageSize?: number;
@@ -195,6 +196,9 @@ export interface UserDto {
   lastLoginAt: string | null;
   isEnabled: boolean;
   isAdministrator: boolean;
+  organizationId: string | null;
+  organizationName: string | null;
+  concurrencyStamp: string;
   roles: UserRoleDto[];
   permissions: string[];
 }
@@ -231,6 +235,66 @@ export interface CreateUserRequest {
   phoneNumber: string | null;
   password: string;
   isEnabled: boolean;
+  organizationId?: string | null;
+}
+
+export interface OrganizationOption {
+  id: string;
+  code: string;
+  name: string;
+  isEffectivelyEnabled: boolean;
+  isRoot: boolean;
+}
+
+export interface OrganizationAccessOptions {
+  organizations: OrganizationOption[];
+  permissions: Record<string, string[]>;
+  globalPermissions: string[];
+}
+
+export interface OrganizationDto {
+  id: string;
+  code: string;
+  name: string;
+  typeCode: string;
+  parentId: string | null;
+  leaderUserId: string | null;
+  sortOrder: number;
+  description: string | null;
+  isEnabled: boolean;
+  isEffectivelyEnabled: boolean;
+  isRoot: boolean;
+  concurrencyStamp: string;
+  memberCount: number;
+  children: OrganizationDto[];
+}
+
+export interface OrganizationTypeDto {
+  code: string;
+  name: string;
+  isEnabled: boolean;
+}
+
+export interface OrganizationRequest {
+  code: string;
+  name: string;
+  typeCode: string;
+  parentId: string | null;
+  leaderUserId: string | null;
+  sortOrder: number;
+  description: string | null;
+  concurrencyStamp?: string;
+}
+
+export interface OrganizationScopeAssignment {
+  permissionCode: string;
+  scope: 1 | 2 | 3 | 4;
+  organizationIds: string[];
+}
+
+export interface OrganizationScopeSettings {
+  concurrencyStamp: string;
+  assignments: OrganizationScopeAssignment[];
 }
 
 export interface UpdateUserRequest {

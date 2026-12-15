@@ -15,6 +15,16 @@ export type PermissionCode =
   | 'users.password'
   | 'users.delete'
   | 'users.two-factor-reset'
+  | 'users.transfer'
+  | 'organizations.read'
+  | 'organizations.create'
+  | 'organizations.update'
+  | 'organizations.status'
+  | 'organizations.delete'
+  | 'organization-types.read'
+  | 'organization-types.create'
+  | 'organization-types.update'
+  | 'organization-types.delete'
   | 'org:view'
   | 'org:manage'
   | 'roles.read'
@@ -83,6 +93,9 @@ export interface User {
   avatar: string;
   phone: string;
   phoneNumberConfirmed?: boolean;
+  organizationId?: string | null;
+  organizationName?: string | null;
+  concurrencyStamp?: string;
   department: string;
   position: string;
   roleId: string;

@@ -74,17 +74,20 @@ export const ALL_PERMISSIONS: PermissionNode[] = [
     category: '用户管理'
   },
   {
-    code: 'org:view',
+    code: 'organizations.read',
     name: '查看机构树',
     description: '允许查看组织架构及部门人员分布',
     category: '机构管理'
   },
   {
-    code: 'org:manage',
+    code: 'organizations.update',
     name: '管理机构架构',
     description: '允许新增、编辑、删除部门及变更部门负责人',
     category: '机构管理'
   },
+  ...(['organizations.create', 'organizations.status', 'organizations.delete', 'organization-types.read',
+    'organization-types.create', 'organization-types.update', 'organization-types.delete', 'users.transfer'] as const)
+    .map(code => ({ code, name: code, description: code, category: '机构管理' as const })),
   {
     code: 'roles.read',
     name: '查看角色列表',
@@ -201,7 +204,7 @@ export const DEFAULT_ROLES: Role[] = [
     permissions: [
       'dashboard:view', 'dashboard:export',
       'users.read', 'users.create', 'users.update', 'users.delete',
-      'org:view', 'org:manage',
+      'organizations.read', 'organizations.update',
       'roles.read',
       'auth-security.read', 'auth-security.update', 'auth-security.ban',
       'auth-security.unban', 'auth-security.clear',

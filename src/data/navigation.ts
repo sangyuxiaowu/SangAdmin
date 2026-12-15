@@ -38,7 +38,7 @@ export const NAV_ITEMS: NavItem[] = [
         title: '组织机构树管理',
         icon: 'Building2',
         path: '/org',
-        permission: 'org:view'
+        permission: 'organizations.read'
       },
       {
         id: 'roles',

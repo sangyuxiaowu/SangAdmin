@@ -5,6 +5,7 @@ import type {
   PasskeyRegistrationResult, RecoveryLoginResult, ResourceDto, RoleDto, SystemPolicySettings, TwoFactorSetup,
   TwoFactorSetupCompletion, TwoFactorStatus, TwoFactorVerification, UpdateProfileRequest, UpdateRoleRequest, UpdateUserAuthorizationRequest,
   UpdateUserRequest, UpdateUserStatusRequest, UserDto, UserQueryParameters,
+  OrganizationAccessOptions, OrganizationDto, OrganizationTypeDto, OrganizationRequest, OrganizationScopeSettings,
 } from './contracts';
 import { clearClientPolicy, isClientPolicy, isSystemMode, saveClientPolicy } from './sessionPolicy';
 
@@ -134,6 +135,54 @@ const request = async <T>(path: string, init?: RequestInit, handleUnauthorized =
 };
 
 export const api = {
+  async getOrganizationAccess(): Promise<ApiResponse<OrganizationAccessOptions>> {
+    return isMockMode ? (await import('./mockApi')).mockApi.getOrganizationAccess()
+      : request<OrganizationAccessOptions>('/api/organizations/access-options');
+  },
+  async getOrganizations(): Promise<ApiResponse<OrganizationDto[]>> {
+    return isMockMode ? (await import('./mockApi')).mockApi.getOrganizations()
+      : request<OrganizationDto[]>('/api/organizations');
+  },
+  async saveOrganization(id: string | null, body: OrganizationRequest): Promise<ApiResponse<OrganizationDto>> {
+    return isMockMode ? (await import('./mockApi')).mockApi.saveOrganization(id, body)
+      : request<OrganizationDto>(id ? `/api/organizations/${encodeURIComponent(id)}` : '/api/organizations',
+        { method: id ? 'PUT' : 'POST', body: JSON.stringify(body) });
+  },
+  async setOrganizationStatus(node: OrganizationDto, isEnabled: boolean): Promise<ApiResponse<OrganizationDto>> {
+    return isMockMode ? (await import('./mockApi')).mockApi.setOrganizationStatus(node, isEnabled)
+      : request<OrganizationDto>(`/api/organizations/${encodeURIComponent(node.id)}/status`,
+        { method: 'PUT', body: JSON.stringify({ isEnabled, concurrencyStamp: node.concurrencyStamp }) });
+  },
+  async deleteOrganization(node: OrganizationDto): Promise<ApiResponse<unknown>> {
+    return isMockMode ? (await import('./mockApi')).mockApi.deleteOrganization(node)
+      : request<unknown>(`/api/organizations/${encodeURIComponent(node.id)}?concurrencyStamp=${encodeURIComponent(node.concurrencyStamp)}`, { method: 'DELETE' });
+  },
+  async getOrganizationTypes(): Promise<ApiResponse<OrganizationTypeDto[]>> {
+    return isMockMode ? (await import('./mockApi')).mockApi.getOrganizationTypes()
+      : request<OrganizationTypeDto[]>('/api/organization-types');
+  },
+  async saveOrganizationType(body: OrganizationTypeDto, create: boolean): Promise<ApiResponse<unknown>> {
+    return isMockMode ? (await import('./mockApi')).mockApi.saveOrganizationType(body, create)
+      : request<unknown>(create ? '/api/organization-types' : `/api/organization-types/${encodeURIComponent(body.code)}`,
+        { method: create ? 'POST' : 'PUT', body: JSON.stringify(body) });
+  },
+  async deleteOrganizationType(code: string): Promise<ApiResponse<unknown>> {
+    return isMockMode ? (await import('./mockApi')).mockApi.deleteOrganizationType(code)
+      : request<unknown>(`/api/organization-types/${encodeURIComponent(code)}`, { method: 'DELETE' });
+  },
+  async transferUser(id: string, organizationId: string, concurrencyStamp: string): Promise<ApiResponse<UserDto>> {
+    return isMockMode ? (await import('./mockApi')).mockApi.transferUser(id, organizationId, concurrencyStamp)
+      : request<UserDto>(`/api/users/${encodeURIComponent(id)}/organization`,
+        { method: 'PUT', body: JSON.stringify({ organizationId, concurrencyStamp }) });
+  },
+  async getOrganizationScopes(subject: 'roles' | 'users', id: string): Promise<ApiResponse<OrganizationScopeSettings>> {
+    return isMockMode ? (await import('./mockApi')).mockApi.getOrganizationScopes(subject, id)
+      : request<OrganizationScopeSettings>(`/api/${subject}/${encodeURIComponent(id)}/organization-scopes`);
+  },
+  async saveOrganizationScopes(subject: 'roles' | 'users', id: string, body: OrganizationScopeSettings): Promise<ApiResponse<OrganizationScopeSettings>> {
+    return isMockMode ? (await import('./mockApi')).mockApi.saveOrganizationScopes(subject, id, body)
+      : request<OrganizationScopeSettings>(`/api/${subject}/${encodeURIComponent(id)}/organization-scopes`, { method: 'PUT', body: JSON.stringify(body) });
+  },
   async getSystemPolicySettings(): Promise<ApiResponse<SystemPolicySettings>> {
     return isMockMode
       ? (await import('./mockApi')).mockApi.getSystemPolicySettings()
@@ -327,6 +376,7 @@ export const api = {
     const pageIndex = params?.pageIndex ?? 1;
     const pageSize = params?.pageSize ?? 100;
     const query = new URLSearchParams();
+    if (params?.organizationId) query.set('organizationId', params.organizationId);
     query.set('pageIndex', String(pageIndex));
     query.set('pageSize', String(pageSize));
     if (params?.userName) query.set('userName', params.userName);
